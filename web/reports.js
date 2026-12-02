@@ -186,6 +186,8 @@ function renderDemoChartPreviews(demoID) {
   };
   source.textContent = labels[key] + " demo · Synthetic data";
   get("report-example-charts").replaceChildren(...demoChartPreviews[key].map(demoChartFigure));
+  get("home-example-source").textContent = source.textContent;
+  get("home-example-charts").replaceChildren(...demoChartPreviews[key].map(demoChartFigure));
   renderWorkspaceExamples(key, source.textContent);
 }
 

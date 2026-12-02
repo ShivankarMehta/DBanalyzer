@@ -313,6 +313,8 @@ func handlerWithPolicy(address string, policy *hostedPolicy, states ...*appState
 				}
 			case "/", "/app.js", "/reports.js", "/health.js", "/workspace.js", "/dashboard.js", "/financial.js", "/quality.js", "/business.js", "/sharing.js", "/runner.js", "/transfer.js", "/share-view.js", "/style.css", "/database-art.webp", "/schema-art.webp", "/database-logo.webp",
 				"/product-dashboard.webp", "/product-dashboard-light.webp", "/engine-sqlite.gif", "/engine-mysql.png", "/engine-postgresql.png", "/engine-mongodb.ico", "/engine-redis.png", "/engine-valkey.png",
+				"/home-reports.webp", "/home-quality.webp", "/home-dashboards.webp", "/home-health.webp",
+				"/home-connections-light.webp", "/home-relationships-light.webp", "/home-reports-light.webp", "/home-quality-light.webp", "/home-dashboards-light.webp", "/home-health-light.webp",
 				"/engine-mariadb.png", "/engine-tidb.png", "/engine-cockroachdb.png", "/engine-yugabytedb.png", "/engine-timescaledb.ico",
 				"/engine-couchdb.png", "/engine-couchbase.svg", "/engine-elasticsearch.png", "/engine-opensearch.webp",
 				"/engine-qdrant.png", "/engine-weaviate.ico", "/engine-prometheus.svg",

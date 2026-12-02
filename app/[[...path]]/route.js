@@ -10,6 +10,8 @@ const staticFiles = new Map([
   ...["app.webmanifest", "pwa.js", "service-worker.js", "offline.html", "app-icon-192.png", "app-icon-512.png", "database-assistant.webp"].map(name => [name, name]),
   ...["app.js", "reports.js", "health.js", "workspace.js", "dashboard.js", "financial.js", "quality.js", "business.js", "sharing.js", "share-view.js", "style.css", "database-art.webp", "schema-art.webp", "database-logo.webp",
     "product-dashboard.webp", "product-dashboard-light.webp", "engine-sqlite.gif", "engine-mysql.png", "engine-postgresql.png", "engine-mongodb.ico", "engine-redis.png", "engine-valkey.png",
+    "home-reports.webp", "home-quality.webp", "home-dashboards.webp", "home-health.webp",
+    "home-connections-light.webp", "home-relationships-light.webp", "home-reports-light.webp", "home-quality-light.webp", "home-dashboards-light.webp", "home-health-light.webp",
     "engine-sqlserver.png", "engine-oracle.png", "engine-db2.png", "engine-dynamodb.svg", "engine-firestore.svg", "engine-cassandra.png",
     "engine-scylladb.svg", "engine-hbase.svg", "engine-clickhouse.svg", "engine-snowflake.svg", "engine-bigquery.svg", "engine-redshift.svg",
     "engine-duckdb.png", "engine-neo4j.png", "engine-arangodb.svg", "engine-influxdb.svg", "engine-pinecone.ico", "engine-milvus.png",

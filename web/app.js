@@ -77,12 +77,84 @@ mobileMenu.addEventListener("click", (event) => {
 });
 
 const themeToggle = get("theme-toggle");
+const assistantFloat = get("assistant-float");
+const assistantLauncher = get("assistant-launcher");
+const assistantRestore = get("assistant-restore");
+let assistantDrag;
+let suppressAssistantClick = false;
+
+function placeAssistant(left, top) {
+  const { width, height } = assistantFloat.getBoundingClientRect();
+  assistantFloat.classList.add("is-positioned");
+  assistantFloat.style.left = Math.max(0, Math.min(left, document.documentElement.clientWidth - width)) + "px";
+  assistantFloat.style.top = Math.max(0, Math.min(top, document.documentElement.clientHeight - height)) + "px";
+}
+
+assistantLauncher.addEventListener("pointerdown", event => {
+  if (!event.isPrimary || event.button !== 0) return;
+  const { left, top } = assistantFloat.getBoundingClientRect();
+  suppressAssistantClick = false;
+  assistantDrag = { id: event.pointerId, x: event.clientX, y: event.clientY, left, top, moved: false };
+  assistantLauncher.setPointerCapture(event.pointerId);
+});
+assistantLauncher.addEventListener("pointermove", event => {
+  if (assistantDrag?.id !== event.pointerId) return;
+  const dx = event.clientX - assistantDrag.x;
+  const dy = event.clientY - assistantDrag.y;
+  if (!assistantDrag.moved && Math.hypot(dx, dy) < 6) return;
+  assistantDrag.moved = true;
+  assistantFloat.classList.add("is-dragging");
+  placeAssistant(assistantDrag.left + dx, assistantDrag.top + dy);
+});
+for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
+  assistantLauncher.addEventListener(type, event => {
+    if (assistantDrag?.id !== event.pointerId) return;
+    suppressAssistantClick = assistantDrag.moved;
+    assistantDrag = undefined;
+    assistantFloat.classList.remove("is-dragging");
+  });
+}
+assistantLauncher.addEventListener("click", event => {
+  if (!suppressAssistantClick || event.detail === 0) return;
+  event.preventDefault();
+  event.stopPropagation();
+  suppressAssistantClick = false;
+});
+window.addEventListener("resize", () => {
+  if (!assistantFloat.classList.contains("is-positioned") || !assistantFloat.getClientRects().length) return;
+  const { left, top } = assistantFloat.getBoundingClientRect();
+  placeAssistant(left, top);
+});
+get("assistant-dismiss").addEventListener("click", () => {
+  assistantFloat.hidden = true;
+  assistantRestore.hidden = false;
+});
+assistantRestore.addEventListener("click", () => {
+  assistantRestore.hidden = true;
+  assistantFloat.hidden = false;
+  assistantFloat.classList.remove("is-positioned");
+  assistantFloat.style.removeProperty("left");
+  assistantFloat.style.removeProperty("top");
+  assistantLauncher.focus();
+});
+
+const themedImages = [...document.querySelectorAll("img[data-dark-src]")].map(image => ({
+  image, light: image.getAttribute("src"), dark: image.dataset.darkSrc,
+}));
+
 function applyWorkspaceTheme(theme) {
   document.documentElement.dataset.theme = theme;
-  themeToggle.textContent = theme === "light" ? "Dark mode" : "Light mode";
+  const label = theme === "light" ? "Switch to dark mode" : "Switch to light mode";
+  themeToggle.setAttribute("aria-label", label);
+  themeToggle.title = label;
+  themeToggle.dataset.showSun = String(theme === "dark");
   const art = get("home-hero-art");
   const artwork = theme === "light" ? "/product-dashboard-light.webp" : "/product-dashboard.webp";
   if (art.getAttribute("src") !== artwork) art.setAttribute("src", artwork);
+  for (const { image, light, dark } of themedImages) {
+    const source = theme === "dark" ? dark : light;
+    if (image.getAttribute("src") !== source) image.setAttribute("src", source);
+  }
 }
 applyWorkspaceTheme(localStorage.getItem("analyzer-theme-preference") === "dark" ? "dark" : "light");
 themeToggle.addEventListener("click", () => {
@@ -565,10 +637,13 @@ function renderConnectorCards() {
   cards.replaceChildren();
   if (!catalog.length) cards.append(node("p", "No supported databases are available."));
   for (const [category, items] of connectorGroups(catalog)) {
-    const group = node("div", undefined, "database-group");
+    const group = node("details", undefined, "database-group");
+    group.dataset.category = category;
+    const summary = node("summary", undefined, "database-group-summary");
+    summary.append(node("span", category), node("span", `${items.length} ${items.length === 1 ? "database" : "databases"}`, "database-group-count"));
     const grid = node("ul", undefined, "product-grid engine-grid");
     grid.setAttribute("role", "list");
-    group.append(node("h4", category), grid);
+    group.append(summary, grid);
     for (const connector of items) {
       const details = connectorCardDetails[connector.id];
       const card = node("li");

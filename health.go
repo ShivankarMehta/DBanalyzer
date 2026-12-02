@@ -13,23 +13,82 @@ import (
 )
 
 type healthSample struct {
-	Engine         string           `json:"engine"`
-	Status         string           `json:"status"`
-	CheckedAt      time.Time        `json:"checked_at"`
-	LatencyMS      float64          `json:"latency_ms"`
-	StatsAvailable bool             `json:"stats_available"`
-	Stats          map[string]int64 `json:"stats,omitempty"`
-	Alerts         []string         `json:"alerts,omitempty"`
-	Events         []string         `json:"events,omitempty"`
-	ActiveAlerts   map[string]bool  `json:"active_alerts,omitempty"`
+	Engine         string             `json:"engine"`
+	Status         string             `json:"status"`
+	CheckedAt      time.Time          `json:"checked_at"`
+	LatencyMS      float64            `json:"latency_ms"`
+	StatsAvailable bool               `json:"stats_available"`
+	Stats          map[string]int64   `json:"stats,omitempty"`
+	Alerts         []string           `json:"alerts,omitempty"`
+	Events         []string           `json:"events,omitempty"`
+	ActiveAlerts   map[string]bool    `json:"active_alerts,omitempty"`
+	DemoObjects    []demoHealthObject `json:"demo_objects,omitempty"`
+}
+
+type demoHealthObject struct {
+	Name    string  `json:"name"`
+	Kind    string  `json:"kind"`
+	Rows    int64   `json:"rows"`
+	CountMS float64 `json:"count_ms"`
+}
+
+func readDemoHealth(ctx context.Context, input inspection, result healthSample) (healthSample, error) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	_, db, release, err := leaseSQLite(ctx, input)
+	if err != nil {
+		return result, err
+	}
+	defer release()
+	rows, err := db.QueryContext(ctx, "SELECT name, type FROM sqlite_schema WHERE type IN ('table','view') AND name NOT LIKE 'sqlite_%' ORDER BY type,name")
+	if err != nil {
+		return result, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var entry demoHealthObject
+		if err := rows.Scan(&entry.Name, &entry.Kind); err != nil {
+			return result, err
+		}
+		if input.Engine == "demo-mongodb" {
+			entry.Kind = "collection"
+		}
+		result.DemoObjects = append(result.DemoObjects, entry)
+	}
+	if err := rows.Err(); err != nil {
+		return result, err
+	}
+	if err := rows.Close(); err != nil {
+		return result, err
+	}
+	for i := range result.DemoObjects {
+		entry := &result.DemoObjects[i]
+		started := time.Now()
+		if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM "+quoteReportIdentifier("sqlite", entry.Name)).Scan(&entry.Rows); err != nil {
+			return result, err
+		}
+		entry.CountMS = elapsedMS(time.Since(started))
+		switch entry.Kind {
+		case "view":
+			result.Stats["demo_views"]++
+		case "collection":
+			result.Stats["collections"]++
+			result.Stats["objects"] += entry.Rows
+		default:
+			result.Stats["demo_tables"]++
+			result.Stats["demo_rows"] += entry.Rows
+		}
+	}
+	result.StatsAvailable = true
+	return result, nil
 }
 
 var healthKeys = map[string][]string{
 	"redis":      {"keys", "connected_clients", "used_memory"},
 	"valkey":     {"keys", "connected_clients", "used_memory"},
 	"sqlite":     {"page_count", "page_size", "freelist_count"},
-	"mysql":      {"Threads_connected", "Threads_running", "Slow_queries", "Uptime", "Aborted_connects"},
-	"postgresql": {"numbackends", "xact_commit", "xact_rollback", "deadlocks", "temp_bytes"},
+	"mysql":      {"Threads_connected", "Threads_running", "Slow_queries", "Uptime", "Aborted_connects", "active_sessions", "active_users"},
+	"postgresql": {"numbackends", "xact_commit", "xact_rollback", "deadlocks", "temp_bytes", "active_sessions", "active_users", "running_slow_queries"},
 	"mongodb":    {"collections", "objects", "storageSize", "indexSize"},
 }
 
@@ -40,7 +99,7 @@ func checkHealth(ctx context.Context, input inspection) (healthSample, error) {
 	result := healthSample{Engine: input.Engine, Status: "unavailable", CheckedAt: time.Now(), Stats: map[string]int64{}}
 	if _, ok := demos[input.Engine]; ok {
 		result.Status = "fixture"
-		return result, nil
+		return readDemoHealth(ctx, input, result)
 	}
 	if _, ok := healthKeys[input.Engine]; !ok {
 		return result, errors.New("select a supported live database or scale fixture")
@@ -135,6 +194,14 @@ func checkHealth(ctx context.Context, input inspection) (healthSample, error) {
 				result.Stats[key] = number
 			}
 		}
+		stats.Close()
+		var sessions, users int64
+		err = tx.QueryRowContext(statsCtx, `SELECT COUNT(*), COUNT(DISTINCT USER)
+			FROM information_schema.PROCESSLIST WHERE ID <> CONNECTION_ID()
+			AND COMMAND NOT IN ('Sleep', 'Daemon') AND USER NOT IN ('system user', 'event_scheduler')`).Scan(&sessions, &users)
+		if err == nil {
+			result.Stats["active_sessions"], result.Stats["active_users"] = sessions, users
+		}
 	case "postgresql":
 		var connected, committed, rolledBack, deadlocks, tempBytes int64
 		err := tx.QueryRowContext(statsCtx, `SELECT numbackends,xact_commit,xact_rollback,deadlocks,temp_bytes
@@ -142,6 +209,14 @@ func checkHealth(ctx context.Context, input inspection) (healthSample, error) {
 		if err == nil {
 			result.Stats = map[string]int64{"numbackends": connected, "xact_commit": committed,
 				"xact_rollback": rolledBack, "deadlocks": deadlocks, "temp_bytes": tempBytes}
+		}
+		var sessions, users, slow int64
+		err = tx.QueryRowContext(statsCtx, `SELECT COUNT(*), COUNT(DISTINCT usename),
+			COUNT(*) FILTER (WHERE clock_timestamp() - query_start >= interval '1 second')
+			FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid()
+			AND backend_type = 'client backend' AND state = 'active'`).Scan(&sessions, &users, &slow)
+		if err == nil {
+			result.Stats["active_sessions"], result.Stats["active_users"], result.Stats["running_slow_queries"] = sessions, users, slow
 		}
 	}
 	result.StatsAvailable = len(result.Stats) > 0

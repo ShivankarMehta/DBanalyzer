@@ -79,6 +79,10 @@ func openAppState(dir string) (*appState, error) {
 		CREATE TABLE IF NOT EXISTS health_success(source TEXT PRIMARY KEY, checked TEXT NOT NULL);
 		CREATE TABLE IF NOT EXISTS health_events(id INTEGER PRIMARY KEY, source TEXT NOT NULL, checked TEXT NOT NULL, message TEXT NOT NULL);
 		CREATE INDEX IF NOT EXISTS health_event_source ON health_events(source,id DESC);
+		CREATE TABLE IF NOT EXISTS transfer_runs(
+			id TEXT PRIMARY KEY,workspace TEXT NOT NULL,started INTEGER NOT NULL,status TEXT NOT NULL,payload BLOB NOT NULL);
+		CREATE INDEX IF NOT EXISTS transfer_history ON transfer_runs(workspace,started DESC);
+		CREATE UNIQUE INDEX IF NOT EXISTS transfer_one_active ON transfer_runs(workspace) WHERE status='running';
 	`)
 	if err != nil {
 		db.Close()
@@ -88,6 +92,9 @@ func openAppState(dir string) (*appState, error) {
 }
 
 func (s *appState) startWorkers(ctx context.Context) error {
+	if err := s.recoverTransfers(); err != nil {
+		return err
+	}
 	if err := s.recoverJobs(); err != nil {
 		return err
 	}

@@ -3,6 +3,7 @@ let qualityRun = 0;
 
 function setQualitySource(ready) {
   qualityForm.reset();
+  get("delete-quality").hidden = true;
   qualityForm.hidden = !ready || !reportObjects.length;
   populateOptions(qualityForm.elements.table, reportObjects.map((item) => ({ value: item.name, label: item.name })));
   get("run-quality").disabled = !reportSource;
@@ -11,7 +12,12 @@ function setQualitySource(ready) {
 }
 
 function renderQualityOptions(options) {
-  populateOptions(qualityForm.elements.saved, options, "New check");
+  const previous = qualityForm.elements.saved.value;
+  populateOptions(qualityForm.elements.saved, options, "Choose a saved check");
+  const existing = options.some(item => item.value === previous);
+  if (existing) qualityForm.elements.saved.value = previous;
+  get("quality-saved-picker").hidden = options.length === 0;
+  get("delete-quality").hidden = !existing;
 }
 
 function fillQualityFields(selected = []) {
@@ -54,7 +60,7 @@ function readQualityCheck() {
 function fillSavedQuality() {
   const controls = qualityForm.elements;
   const item = workspaceItem(controls.saved.value);
-  controls.label.value = item?.label ?? "";
+  get("delete-quality").hidden = !item;
   controls.table.value = item?.quality.table ?? controls.table.options[0]?.value ?? "";
   controls.rule.value = item?.quality.rule ?? "missing";
   controls.days.value = item?.quality.days ?? 30;
@@ -95,17 +101,6 @@ qualityForm.addEventListener("submit", async (event) => {
   }
 });
 
-document.getElementById("save-quality").addEventListener("click", async () => {
-  if (!qualityForm.reportValidity()) return;
-  const controls = qualityForm.elements;
-  const catalog = workspaceCatalog;
-  try {
-    const item = await updateWorkspace({ id: controls.saved.value, label: controls.label.value, kind: "quality", quality: readQualityCheck() });
-    if (!item) return;
-    controls.saved.value = item.id;
-    get("quality-status").textContent = "Check saved.";
-  } catch (error) { if (catalog === workspaceCatalog) get("quality-status").textContent = error.message; }
-});
 document.getElementById("delete-quality").addEventListener("click", async () => {
   const item = workspaceItem(qualityForm.elements.saved.value);
   if (!item || !window.confirm('Delete "' + item.label + '"?')) return;

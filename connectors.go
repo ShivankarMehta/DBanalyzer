@@ -58,7 +58,7 @@ func inspectRelational(ctx context.Context, request inspection) (string, []objec
 	return request.Config.Database, objects, err
 }
 
-var connectors = []connector{
+var connectors = append([]connector{
 	{ID: "demo", Label: demos["demo"].Label, Demo: true, inspect: inspectSQLite},
 	{ID: "demo-mysql", Label: demos["demo-mysql"].Label, Demo: true, inspect: inspectSQLite},
 	{ID: "demo-postgresql", Label: demos["demo-postgresql"].Label, Demo: true, inspect: inspectSQLite},
@@ -89,7 +89,7 @@ var connectors = []connector{
 		objects, err := inspectMongo(ctx, request.Config)
 		return request.Config.Database, objects, err
 	}},
-}
+}, expandedCatalogConnectors...)
 
 func inspect(ctx context.Context, request inspection) (catalog, error) {
 	if fixture, ok := scaleFixtures[request.Engine]; ok {
@@ -112,6 +112,9 @@ func inspect(ctx context.Context, request inspection) (catalog, error) {
 		}
 		database, objects, err := engine.inspect(ctx, request)
 		if err != nil {
+			if errors.Is(err, errDuckDBCLI) || errors.Is(err, errDb2ODBC) {
+				return catalog{}, err
+			}
 			return catalog{}, errors.New("could not inspect the database; check connection settings and read permissions")
 		}
 		result := catalog{Engine: engine.ID, Database: database, Objects: objects}

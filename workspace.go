@@ -33,12 +33,15 @@ func sourceIdentity(input inspection) string {
 		}
 		return contentID(input.Engine, strings.ToLower(c.Host), c.Port, keyspaceDB(c), c.User)
 	}
-	if input.Engine == "sqlite" {
+	if input.Engine == "sqlite" || input.Engine == "duckdb" {
 		path, err := filepath.Abs(c.Path)
 		if err == nil {
 			c.Path = path
 		}
 		return contentID(input.Engine, c.Path)
+	}
+	if input.Engine == "db2" {
+		return contentID(input.Engine, strings.ToLower(c.Path), c.Namespace, c.User)
 	}
 	if input.Engine == "mongodb" {
 		uri := c.URI

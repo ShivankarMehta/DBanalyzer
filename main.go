@@ -139,6 +139,17 @@ func handler(address string, states ...*appState) http.Handler {
 				return
 			}
 			switch r.URL.Path {
+			case "/transfer-runs":
+				if state == nil {
+					fail(503, "Transfer history is unavailable.")
+					return
+				}
+				data, err := state.listTransfers(r.Context())
+				if err != nil {
+					fail(500, err.Error())
+					return
+				}
+				reply(200, data)
 			case "/database-context":
 				if state == nil {
 					fail(503, "Database context is unavailable.")
@@ -247,10 +258,21 @@ func handler(address string, states ...*appState) http.Handler {
 				reply(200, directory)
 			case "/connectors":
 				reply(200, connectors)
-			case "/", "/app.js", "/reports.js", "/health.js", "/workspace.js", "/dashboard.js", "/financial.js", "/quality.js", "/business.js", "/sharing.js", "/runner.js", "/share-view.js", "/style.css", "/database-art.webp", "/schema-art.webp", "/database-logo.webp",
+			case "/", "/app.js", "/reports.js", "/health.js", "/workspace.js", "/dashboard.js", "/financial.js", "/quality.js", "/business.js", "/sharing.js", "/runner.js", "/transfer.js", "/share-view.js", "/style.css", "/database-art.webp", "/schema-art.webp", "/database-logo.webp",
 				"/product-dashboard.webp", "/product-dashboard-light.webp", "/engine-sqlite.gif", "/engine-mysql.png", "/engine-postgresql.png", "/engine-mongodb.ico", "/engine-redis.png", "/engine-valkey.png",
+				"/engine-mariadb.png", "/engine-tidb.png", "/engine-cockroachdb.png", "/engine-yugabytedb.png", "/engine-timescaledb.ico",
+				"/engine-couchdb.png", "/engine-couchbase.svg", "/engine-elasticsearch.png", "/engine-opensearch.webp",
+				"/engine-qdrant.png", "/engine-weaviate.ico", "/engine-prometheus.svg",
+				"/engine-sqlserver.png", "/engine-oracle.png", "/engine-db2.png", "/engine-dynamodb.svg", "/engine-firestore.svg", "/engine-cassandra.png",
+				"/engine-scylladb.svg", "/engine-hbase.svg", "/engine-clickhouse.svg", "/engine-snowflake.svg", "/engine-bigquery.svg", "/engine-redshift.svg",
+				"/engine-duckdb.png", "/engine-neo4j.png", "/engine-arangodb.svg", "/engine-influxdb.svg", "/engine-pinecone.ico", "/engine-milvus.png",
 				"/vendor/echarts.min.js", "/vendor/tabulator.min.js", "/vendor/tabulator_midnight.min.css",
 				"/vendor/echarts.LICENSE", "/vendor/echarts.NOTICE", "/vendor/tabulator.LICENSE":
+				http.FileServer(http.FS(web)).ServeHTTP(w, r)
+			case "/app.webmanifest":
+				w.Header().Set("Content-Type", "application/manifest+json")
+				http.FileServer(http.FS(web)).ServeHTTP(w, r)
+			case "/pwa.js", "/service-worker.js", "/offline.html", "/app-icon-192.png", "/app-icon-512.png", "/database-assistant.webp":
 				http.FileServer(http.FS(web)).ServeHTTP(w, r)
 			default:
 				fail(404, "Page not found.")
@@ -265,6 +287,39 @@ func handler(address string, states ...*appState) http.Handler {
 		var result any
 		var err error
 		switch r.URL.Path {
+		case "/transfer-tables", "/transfer-preview", "/transfer-runs":
+			var input transferRequest
+			if state == nil || body.Decode(&input) != nil {
+				fail(400, "Invalid transfer request.")
+				return
+			}
+			ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
+			defer cancel()
+			switch r.URL.Path {
+			case "/transfer-tables":
+				source, target, release, openErr := transferEndpoints(ctx, input)
+				if openErr != nil {
+					err = openErr
+					break
+				}
+				defer release()
+				sourceTables, sourceErr := transferTableNames(ctx, source)
+				if sourceErr != nil {
+					err = sourceErr
+					break
+				}
+				targetTables, targetErr := transferTableNames(ctx, target)
+				if targetErr != nil {
+					err = targetErr
+					break
+				}
+				timestamps, timeErr := transferTimestamps(ctx, source)
+				result, err = record{"source": sourceTables, "destination": targetTables, "timestamps": timestamps}, timeErr
+			case "/transfer-preview":
+				result, err = state.previewTransfer(ctx, input)
+			default:
+				result, err = state.startTransfer(ctx, input)
+			}
 		case "/database-advisor":
 			var input advisorInput
 			if body.Decode(&input) != nil {
@@ -618,6 +673,8 @@ func handler(address string, states ...*appState) http.Handler {
 				return
 			}
 			result, err = saveScopedAISettings(r.Context(), input)
+		case "/local-ai-setup":
+			result, err = setupLocalAI(r.Context())
 		case "/chat":
 			var input chatInput
 			if body.Decode(&input) != nil {

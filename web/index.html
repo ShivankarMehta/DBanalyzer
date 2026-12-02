@@ -5,7 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Database Analyzer</title>
   <link rel="stylesheet" href="/style.css">
-  <link rel="icon" type="image/webp" href="/database-logo.webp">
+  <link rel="icon" type="image/png" sizes="192x192" href="/app-icon-192.png">
+  <link rel="manifest" href="/app.webmanifest">
+  <link rel="apple-touch-icon" href="/app-icon-192.png">
+  <meta name="theme-color" content="#202532">
+  <script src="/pwa.js" defer></script>
   <script src="/reports.js" defer></script>
   <script src="/health.js" defer></script>
   <script src="/dashboard.js" defer></script>
@@ -16,6 +20,7 @@
   <script src="/app.js" defer></script>
   <script src="/sharing.js" defer></script>
   <script src="/runner.js" defer></script>
+  <script src="/transfer.js" defer></script>
 </head>
 <body>
   <header class="workspace-header">
@@ -24,9 +29,27 @@
     <div class="header-tools">
       <button id="active-workspace-shortcut" type="button" data-workspace-target="tab-local-workspaces" title="Switch workspace"><span id="header-workspace-name">Default workspace</span><span class="header-chevron" aria-hidden="true"></span></button>
       <button id="open-command-palette" type="button" aria-label="Open command palette"><span class="header-search-icon" aria-hidden="true"></span><span>Search</span><kbd>Ctrl K</kbd></button>
+      <button id="open-notifications" type="button" aria-label="Notifications" aria-haspopup="dialog"><span class="notification-bell" aria-hidden="true"></span><span class="notification-label">Notifications</span><span id="notification-count" hidden aria-hidden="true"></span></button>
+      <button id="download-app" type="button" aria-label="Download app" title="Download app"><span aria-hidden="true">↓</span><span class="download-app-label">Download app</span></button>
       <button id="theme-toggle" type="button">Dark mode</button>
     </div>
   </header>
+  <dialog id="install-app-help" aria-labelledby="install-app-title">
+    <div class="heading"><h2 id="install-app-title">Download Database Analyzer</h2><form method="dialog"><button>Close</button></form></div>
+    <p>Use your browser’s menu to install Database Analyzer as a standalone app.</p>
+    <ul>
+      <li><strong>Chrome or Edge</strong> · Open the browser menu and look for <strong>Install</strong> or <strong>Add to Home screen</strong>.</li>
+      <li><strong>Safari on iPhone or iPad</strong> · Open <strong>Share</strong> and choose <strong>Add to Home Screen</strong>.</li>
+      <li><strong>Safari on Mac</strong> · Choose <strong>File → Add to Dock</strong>.</li>
+    </ul>
+    <p>Workspace and database tools require the Database Analyzer service to be running.</p>
+  </dialog>
+  <dialog id="notification-inbox" aria-labelledby="notification-title">
+    <div class="heading"><h2 id="notification-title">Notifications</h2><form method="dialog"><button>Close</button></form></div>
+    <div class="report-actions"><button id="notification-mark-read" type="button" disabled>Mark all as read</button></div>
+    <p id="notification-status" role="status">Loading notifications…</p>
+    <ol id="notification-list"></ol>
+  </dialog>
   <dialog id="command-palette" aria-labelledby="command-palette-title">
     <div class="heading"><h2 id="command-palette-title">Go to section</h2><form method="dialog"><button>Close</button></form></div>
     <label>Search sections <input id="command-search" type="search" autocomplete="off"></label>
@@ -41,9 +64,10 @@
   <div class="workspace-rail" id="workspace-rail">
     <div class="workspace-brand" id="workspace-brand">
       <button class="brand-mark" type="button" data-workspace-target="tab-home" aria-label="Database Analyzer home">
-        <img src="/database-logo.webp" width="192" height="192" alt="">
+        <img class="database-emblem" src="/app-icon-192.png" width="192" height="192" alt="">
       </button>
       <h1>Database Analyzer</h1>
+      <button id="sidebar-toggle" type="button" aria-controls="workspace-nav" aria-expanded="true" aria-label="Collapse sidebar" title="Collapse sidebar"><span aria-hidden="true"></span></button>
     </div>
   <nav class="workspace-nav" id="workspace-nav" aria-label="Database Analyzer">
     <div id="workspace-tabs" role="tablist" aria-label="Workspace" aria-orientation="vertical">
@@ -52,12 +76,12 @@
       <button type="button" role="tab" id="tab-local-workspaces" data-tool="workspace" aria-selected="false" aria-controls="panel-local-workspaces" tabindex="-1">Workspaces</button>
       </div>
       <div class="workspace-submenu" role="presentation">
-      <span class="nav-caption workspace-submenu-name" id="workspace-submenu-name" aria-hidden="true">Default workspace</span>
       <div class="nav-group" role="presentation">
       <button type="button" role="tab" id="tab-connection" data-tool="connections" aria-selected="false" aria-controls="panel-connection" tabindex="-1">Connections</button>
       <button type="button" role="tab" id="tab-schema" data-tool="schema" aria-selected="false" aria-controls="panel-schema" tabindex="-1">Explore tables</button>
       <button type="button" role="tab" id="tab-runner" data-tool="sql" aria-selected="false" aria-controls="panel-runner" tabindex="-1">Database Runner</button>
-      <button type="button" role="tab" id="tab-chat" data-tool="ai" aria-selected="false" aria-controls="panel-chat" tabindex="-1">Ask a question</button>
+      <button type="button" role="tab" id="tab-transfer" data-tool="transfer" aria-selected="false" aria-controls="panel-transfer" tabindex="-1">Data Transfer</button>
+      <button type="button" role="tab" id="tab-chat" data-tool="ai" aria-selected="false" aria-controls="panel-chat" tabindex="-1" hidden>Database Assistant</button>
       <button type="button" role="tab" id="tab-advisor" data-tool="ai" aria-selected="false" aria-controls="panel-advisor" tabindex="-1">Database Advisor</button>
       </div>
       <div class="nav-group" role="presentation">
@@ -72,7 +96,7 @@
       <span class="nav-caption" aria-hidden="true">Operations</span>
       <button type="button" role="tab" id="tab-analysis" data-tool="health" aria-selected="false" aria-controls="panel-analysis" tabindex="-1">Health and analysis</button>
       <button type="button" role="tab" id="tab-settings" data-tool="ai" aria-selected="false" aria-controls="panel-settings" tabindex="-1">AI Settings</button>
-      <button type="button" role="tab" id="tab-scale" data-tool="health" aria-selected="false" aria-controls="panel-scale" tabindex="-1">Benchmark results</button>
+      <button type="button" role="tab" id="tab-scale" data-tool="health" aria-selected="false" aria-controls="panel-scale" tabindex="-1" hidden>Benchmark results</button>
       </div>
       </div>
     </div>
@@ -80,6 +104,7 @@
   </div>
   <main>
     <nav class="console-location" aria-label="Current section">
+      <button id="return-section" type="button" disabled><span aria-hidden="true">←</span> Return</button>
       <span id="console-workspace">Default workspace</span><span aria-hidden="true">/</span>
       <span id="console-section" aria-current="page">Home</span>
     </nav>
@@ -101,6 +126,17 @@
           <div id="home-schema-summary" hidden><span>Schema</span><strong id="home-object-count"></strong></div>
         </div>
       </div>
+      <section class="product-section" aria-labelledby="user-workflows-title">
+        <h3 id="user-workflows-title">Workflows by role</h3>
+        <ul class="user-workflows" role="list">
+          <li data-tool="reports"><h4>Data analyst</h4><ol><li><button type="button" data-workspace-target="tab-schema">Explore tables</button></li><li><button type="button" data-workspace-target="tab-reports">Build a report</button></li><li><button type="button" data-workspace-target="tab-dashboards">Create a dashboard</button></li></ol></li>
+          <li data-tool="sql"><h4>Application developer</h4><ol><li><button type="button" data-workspace-target="tab-connection">Connect a database</button></li><li><button type="button" data-workspace-target="tab-schema">Inspect tables and relationships</button></li><li><button type="button" data-workspace-target="tab-runner">Run SQL</button></li></ol></li>
+          <li data-tool="health"><h4>Database operator</h4><ol><li><button type="button" data-workspace-target="tab-analysis">Check database health</button></li><li><button type="button" data-workspace-target="tab-quality">Validate data quality</button></li><li><button type="button" data-workspace-target="tab-runner">Review database groups</button></li></ol></li>
+          <li data-tool="metrics"><h4>Business stakeholder</h4><ol><li><button type="button" data-workspace-target="tab-glossary">Define terms and metrics</button></li><li><button type="button" data-workspace-target="tab-dashboards">Review dashboards</button></li><li><button type="button" data-workspace-target="tab-sharing">Share selected data</button></li></ol></li>
+          <li data-tool="workspace"><h4>Data engineer</h4><ol><li><button type="button" data-workspace-target="tab-transfer">Configure source and destination</button></li><li><button type="button" data-workspace-target="tab-transfer">Preview and run a copy</button></li><li><button type="button" data-workspace-target="tab-quality">Validate the copied data</button></li></ol></li>
+          <li data-tool="ai"><h4>Solution architect</h4><ol><li><button type="button" data-workspace-target="tab-advisor">Describe your use case</button></li><li><button type="button" data-workspace-target="tab-settings">Add workspace context</button></li><li><button type="button" data-workspace-target="tab-chat">Ask about the schema</button></li></ol></li>
+        </ul>
+      </section>
       <section class="product-section workflow-section" aria-labelledby="product-workflow-title">
         <h3 id="product-workflow-title">How the tools fit together</h3>
         <p class="workflow-guide">Choose a workspace and inspect a database. Then follow the branch that matches your task.</p>
@@ -119,33 +155,41 @@
                     <div class="workflow-branch">
                       <h4>Explore &amp; query</h4>
                       <p>Browse rows and relationships, run SQL, or ask about the schema.</p>
-                      <button type="button" data-workspace-target="tab-schema">Explore tables</button>
-                      <button type="button" data-workspace-target="tab-runner">SQL workbench</button>
-                      <button type="button" data-workspace-target="tab-chat">Ask AI</button>
+                      <div class="report-actions">
+                        <button type="button" data-workspace-target="tab-schema">Explore tables</button>
+                        <button type="button" data-workspace-target="tab-runner">SQL workbench</button>
+                        <button type="button" data-workspace-target="tab-chat">Ask AI</button>
+                      </div>
                     </div>
                   </li>
                   <li data-tool="reports">
                     <div class="workflow-branch">
                       <h4>Report &amp; share</h4>
                       <p>Turn query results into charts, dashboards, or a share link.</p>
-                      <button type="button" data-workspace-target="tab-reports">Build reports</button>
-                      <button type="button" data-workspace-target="tab-dashboards">Dashboards</button>
-                      <button type="button" data-workspace-target="tab-sharing">Share data</button>
+                      <div class="report-actions">
+                        <button type="button" data-workspace-target="tab-reports">Build reports</button>
+                        <button type="button" data-workspace-target="tab-dashboards">Dashboards</button>
+                        <button type="button" data-workspace-target="tab-sharing">Share data</button>
+                      </div>
                     </div>
                   </li>
                   <li data-tool="health">
                     <div class="workflow-branch">
                       <h4>Monitor &amp; check</h4>
                       <p>Review database health and check for data quality issues.</p>
-                      <button type="button" data-workspace-target="tab-analysis">Database health</button>
-                      <button type="button" data-workspace-target="tab-quality">Data quality</button>
+                      <div class="report-actions">
+                        <button type="button" data-workspace-target="tab-analysis">Database health</button>
+                        <button type="button" data-workspace-target="tab-quality">Data quality</button>
+                      </div>
                     </div>
                   </li>
                   <li data-tool="sql">
                     <div class="workflow-branch">
                       <h4>Manage database groups</h4>
                       <p>Compare schemas and preview updates across matching databases.</p>
-                      <button type="button" data-workspace-target="tab-runner" data-workspace-focus="runner-group-title">Open group tools</button>
+                      <div class="report-actions">
+                        <button type="button" data-workspace-target="tab-runner" data-workspace-focus="runner-group-title">Open group tools</button>
+                      </div>
                     </div>
                   </li>
                 </ul>
@@ -156,57 +200,16 @@
       </section>
       <section class="product-section" aria-labelledby="product-databases-title">
         <div class="heading"><h3 id="product-databases-title">Supported databases</h3><button type="button" data-workspace-target="tab-connection">View connections</button></div>
-        <ul class="product-grid engine-grid" role="list">
-          <li>
-            <a class="engine-mark" href="https://sqlite.org/" aria-label="SQLite website"><img src="/engine-sqlite.gif" alt="" loading="lazy"></a>
-            <h4>SQLite</h4><p>Open a local database file and run read-only SQL.</p>
-            <a class="engine-docs" href="https://sqlite.org/docs.html" aria-label="SQLite documentation" target="_blank" rel="noopener noreferrer">Documentation <span aria-hidden="true">↗</span></a>
-          </li>
-          <li>
-            <a class="engine-mark" href="https://www.mysql.com/" aria-label="MySQL website"><img src="/engine-mysql.png" alt="" loading="lazy"></a>
-            <h4>MySQL</h4><p>Inspect schemas, run SQL, and review updates on InnoDB.</p>
-            <a class="engine-docs" href="https://dev.mysql.com/doc/" aria-label="MySQL documentation" target="_blank" rel="noopener noreferrer">Documentation <span aria-hidden="true">↗</span></a>
-          </li>
-          <li>
-            <a class="engine-mark" href="https://www.postgresql.org/" aria-label="PostgreSQL website"><img src="/engine-postgresql.png" alt="" loading="lazy"></a>
-            <h4>PostgreSQL</h4><p>Inspect a schema, run SQL, and preview updates across a group.</p>
-            <a class="engine-docs" href="https://www.postgresql.org/docs/" aria-label="PostgreSQL documentation" target="_blank" rel="noopener noreferrer">Documentation <span aria-hidden="true">↗</span></a>
-          </li>
-          <li>
-            <a class="engine-mark" href="https://www.mongodb.com/" aria-label="MongoDB website"><img src="/engine-mongodb.ico" alt="" loading="lazy"></a>
-            <h4>MongoDB</h4><p>Browse collections, build reports, and check database health.</p>
-            <a class="engine-docs" href="https://www.mongodb.com/docs/manual/" aria-label="MongoDB documentation" target="_blank" rel="noopener noreferrer">Documentation <span aria-hidden="true">↗</span></a>
-          </li>
-          <li>
-            <a class="engine-mark" href="https://redis.io/" aria-label="Redis website"><img src="/engine-redis.png" alt="" loading="lazy"></a>
-            <h4>Redis</h4><p>Scan a standalone server for keys and view their types and expiration.</p>
-            <a class="engine-docs" href="https://redis.io/docs/latest/" aria-label="Redis documentation" target="_blank" rel="noopener noreferrer">Documentation <span aria-hidden="true">↗</span></a>
-          </li>
-          <li>
-            <a class="engine-mark" href="https://valkey.io/" aria-label="Valkey website"><img src="/engine-valkey.png" alt="" loading="lazy"></a>
-            <h4>Valkey</h4><p>Browse key metadata and check health on a standalone server.</p>
-            <a class="engine-docs" href="https://valkey.io/topics/" aria-label="Valkey documentation" target="_blank" rel="noopener noreferrer">Documentation <span aria-hidden="true">↗</span></a>
-          </li>
-        </ul>
-      </section>
-      <section class="product-section" aria-labelledby="connector-directory-title">
-        <h3 id="connector-directory-title">Additional database connectors</h3>
-        <p>SQL presets use an existing driver. Metadata connectors list objects through the service’s HTTP API.</p>
-        <div class="connector-directory" id="connector-directory"></div>
-        <h4>Databases without a connector yet</h4>
-        <ul class="connector-backlog">
-          <li><strong>Relational</strong> · Microsoft SQL Server, Oracle Database, IBM Db2</li>
-          <li><strong>Document and key-value</strong> · Amazon DynamoDB, Firebase Firestore</li>
-          <li><strong>Wide-column</strong> · Apache Cassandra, ScyllaDB, HBase</li>
-          <li><strong>Analytics</strong> · ClickHouse, Snowflake, Google BigQuery, Amazon Redshift, DuckDB</li>
-          <li><strong>Graph</strong> · Neo4j, ArangoDB</li>
-          <li><strong>Time-series</strong> · InfluxDB</li>
-          <li><strong>Vector</strong> · Pinecone, Milvus</li>
-        </ul>
+        <div id="database-cards" class="database-groups"><p>Loading supported databases…</p></div>
       </section>
       <section class="product-section" aria-labelledby="product-features-title">
         <div class="heading"><h3 id="product-features-title">Tool workflows</h3></div>
         <ul class="product-grid feature-grid">
+          <li data-tool="transfer">
+            <h4>Data Transfer</h4>
+            <ol class="tool-flow" role="list"><li>Connect two MySQL databases.</li><li>Map tables and review a sample.</li><li>Confirm the copy and track each table in transfer history.</li></ol>
+            <button type="button" data-workspace-target="tab-transfer">Open Data Transfer</button>
+          </li>
           <li data-tool="sql" class="product-featured">
             <h4>SQL workbench</h4>
             <ol class="tool-flow" role="list"><li>Choose a connection or group.</li><li>Write or open a SQL script.</li><li>Run a read-only statement or explain its plan.</li><li>Filter or export results.</li></ol>
@@ -231,7 +234,7 @@
           <li data-tool="ai">
             <h4>AI assistant</h4>
             <ol class="tool-flow" role="list"><li>Inspect a database and choose a topic.</li><li>Ask a question about the schema.</li><li>Review the answer and referenced objects.</li></ol>
-            <button type="button" data-workspace-target="tab-chat">Ask a question</button>
+            <button type="button" data-workspace-target="tab-chat">Open Database Assistant</button>
           </li>
           <li data-tool="ai">
             <h4>Database Advisor</h4>
@@ -357,7 +360,7 @@
         <div id="catalog-preview-objects"></div>
         <div class="report-actions">
           <button id="browse-schema" type="button">Explore tables</button>
-          <button type="button" data-workspace-target="tab-chat">Ask a question</button>
+          <button type="button" data-workspace-target="tab-chat">Open Database Assistant</button>
           <button type="button" data-workspace-target="tab-reports">See example charts</button>
         </div>
       </div>
@@ -433,6 +436,15 @@
       <section id="panel-settings" data-tool="ai" role="tabpanel" aria-labelledby="tab-settings" hidden>
         <h2>AI settings</h2>
         <p id="ai-workspace-scope" class="section-guide"></p>
+        <section class="workspace-card" aria-labelledby="local-ai-setup-title">
+          <h3 id="local-ai-setup-title">Set up local AI</h3>
+          <p>Use Ollama on this computer. Setup downloads the model if needed and selects it for this workspace.</p>
+          <div class="report-actions">
+            <button id="setup-local-ai" type="button">Set up local AI</button>
+            <a id="download-ollama" href="https://ollama.com/download" target="_blank" rel="noopener noreferrer" hidden>Download Ollama</a>
+          </div>
+          <p id="local-ai-setup-status" role="status"></p>
+        </section>
         <section class="workspace-card demo-preview" aria-labelledby="database-context-title">
           <h3 id="database-context-title">Database Context</h3>
           <ol>
@@ -654,6 +666,10 @@
           <button id="analyze" disabled>Analyze full schema</button>
         </div>
         <p>Ask your configured AI model to review tables, relationships, and constraints.</p>
+        <section class="workspace-card" aria-labelledby="schema-overview-title">
+          <h3 id="schema-overview-title">Schema overview</h3>
+          <div id="analysis-overview">Inspect a database to see its schema summary.</div>
+        </section>
         <section class="workspace-card demo-preview" data-demo-preview="analysis" aria-label="Demo analysis finding"></section>
         <button id="cancel-analysis" hidden>Cancel analysis</button>
         <p id="analysis-status" role="status"></p>
@@ -661,7 +677,7 @@
         <section class="health-panel" aria-labelledby="improvements-title">
           <h2 id="improvements-title">Database improvements</h2>
           <p>Use the completed schema analysis to draft a change plan with your configured AI provider. Review and apply the plan through your database migration workflow.</p>
-          <div class="actions">
+          <div class="report-actions">
             <button id="suggest-improvements" type="button" disabled>Generate suggestions</button>
             <button id="export-improvements" type="button" hidden>Download change plan</button>
           </div>
@@ -682,6 +698,15 @@
             <p id="health-last-success"></p>
           </div>
           <div id="health-stats" class="table-wrap"></div>
+          <p id="health-metric-note"></p>
+          <div id="demo-health-data" hidden>
+            <h3>Demo rows by object</h3>
+            <div id="demo-health-rows" class="table-wrap"></div>
+            <h3>Sample records</h3>
+            <label>Demo object <select id="demo-health-object"></select></label>
+            <p id="demo-health-sample-status" role="status"></p>
+            <div id="demo-health-sample" class="table-wrap"></div>
+          </div>
           <form id="health-policy" hidden>
             <h3>Alert thresholds</h3>
             <div class="report-fields">
@@ -691,7 +716,7 @@
             <p>Use 0 to disable a threshold. Monitoring runs every 30 seconds while the local analyzer service is running.</p>
             <button>Save thresholds</button>
           </form>
-          <div class="report-actions"><button id="health-notifications" type="button" hidden>Enable desktop notifications</button></div>
+          <div class="report-actions health-notification-actions"><button id="health-notifications" type="button" hidden>Enable desktop notifications</button></div>
           <ul id="health-alerts" role="status"></ul>
           <div><h3>Alert and recovery events</h3><ul id="health-events"></ul></div>
           <div id="health-history" hidden>
@@ -850,8 +875,7 @@
         <div class="quality-layout">
         <form id="quality-form" class="workspace-card" hidden>
           <div class="report-fields">
-            <label>Saved check <select name="saved"></select></label>
-            <label>Check name <input name="label" maxlength="100"></label>
+            <label id="quality-saved-picker" hidden>Previously saved check <select name="saved"></select></label>
             <label>Table or collection <select name="table" required></select></label>
             <label>Rule <select name="rule">
               <option value="missing">Missing values</option>
@@ -868,8 +892,7 @@
           </div>
           <div class="report-actions">
             <button type="submit" id="run-quality">Run check</button>
-            <button type="button" id="save-quality">Save check</button>
-            <button type="button" id="delete-quality">Delete</button>
+            <button type="button" id="delete-quality" hidden>Delete saved check</button>
           </div>
         </form>
         <div class="workspace-card quality-output">
@@ -880,7 +903,7 @@
         </div>
       </section>
       <section id="panel-chat" data-tool="ai" role="tabpanel" aria-labelledby="tab-chat" hidden>
-        <h2>Ask about the database</h2>
+        <h2>Database Assistant</h2>
         <section class="workspace-card demo-preview" data-demo-preview="chat" aria-label="Demo answer"></section>
         <p class="section-guide">Choose a topic, then type a question or use a starter.</p>
         <div id="chat-sections" class="chat-sections" role="group" aria-label="Assistant sections"></div>
@@ -928,6 +951,52 @@
         </section>
       </div>
     </section>
+    <section id="panel-transfer" data-tool="transfer" role="tabpanel" aria-labelledby="tab-transfer" hidden>
+      <h2>Data Transfer</h2>
+      <p>Copy rows between two MySQL databases in this workspace. Create matching InnoDB tables with primary keys in the destination before starting.</p>
+      <form id="transfer-form">
+        <div class="transfer-endpoints">
+          <fieldset id="transfer-source"><legend>Source database</legend></fieldset>
+          <fieldset id="transfer-destination"><legend>Destination database</legend></fieldset>
+        </div>
+        <template id="transfer-endpoint-fields">
+          <label>Host <input name="host" required autocomplete="off" placeholder="db.example.com"></label>
+          <label>Port <input name="port" type="number" min="1" max="65535" value="3306" required></label>
+          <label>Database <input name="database" required autocomplete="off"></label>
+          <label>User <input name="user" required autocomplete="off"></label>
+          <label>Password <input name="password" type="password" autocomplete="off"></label>
+          <label class="transfer-checkbox"><input name="tls" type="checkbox" checked> Verify TLS</label>
+        </template>
+        <div class="report-actions">
+          <button type="button" id="transfer-use-source">Use current MySQL connection as source</button>
+          <button type="button" id="transfer-list">Load tables</button>
+        </div>
+        <fieldset id="transfer-options" disabled>
+          <legend>Table mappings</legend>
+          <div class="transfer-mode">
+            <label>Copy mode <select id="transfer-mode"><option value="full">Full copy</option><option value="incremental">Changed since</option></select></label>
+            <label id="transfer-cutoff-label" hidden>Changed since (UTC) <input id="transfer-cutoff" type="datetime-local" step="1"></label>
+          </div>
+          <p>Mappings run from top to bottom. Place parent tables first when the destination has foreign keys. Existing rows with a conflicting unique key are skipped.</p>
+          <div id="transfer-mappings"></div>
+          <div class="report-actions">
+            <button type="button" id="transfer-add">Add table mapping</button>
+            <button type="submit" id="transfer-preview-button">Preview transfer</button>
+          </div>
+        </fieldset>
+      </form>
+      <p id="transfer-status" role="status"></p>
+      <section class="workspace-card" aria-labelledby="transfer-preview-title">
+        <h3 id="transfer-preview-title">Transfer preview</h3>
+        <div id="transfer-preview">Load both databases and choose table mappings to preview the copy.</div>
+        <div class="report-actions"><button type="button" id="transfer-start" disabled>Confirm and start copy</button></div>
+      </section>
+      <section class="workspace-card" aria-labelledby="transfer-history-title">
+        <div class="heading"><h3 id="transfer-history-title">Transfer progress and history</h3><button type="button" id="transfer-refresh">Refresh</button></div>
+        <p id="transfer-history-status" role="status">Loading transfer history…</p>
+        <div id="transfer-history"></div>
+      </section>
+    </section>
     <section id="panel-runner" data-tool="sql" role="tabpanel" aria-labelledby="tab-runner" hidden>
       <h2>Database Runner</h2>
       <form id="runner-form">
@@ -954,7 +1023,7 @@
                 <button type="button" id="runner-new-script">New SQL tab</button>
                 <button type="button" id="runner-close-script">Close tab</button>
                 <label class="runner-open-script">Open SQL file <input id="runner-open-script" type="file" accept=".sql,text/plain"></label>
-                <button type="button" id="runner-save-script">Save SQL file</button>
+                <button type="button" id="runner-save-script">Download SQL file</button>
               </div>
             </div>
             <p id="runner-script-status" role="status"></p>
@@ -1048,7 +1117,7 @@
   <footer class="workspace-footer">
     <div class="footer-inner">
       <div class="footer-brand">
-        <span class="footer-mark" aria-hidden="true"><img src="/database-logo.webp" width="192" height="192" alt=""></span>
+        <span class="footer-mark" aria-hidden="true"><img class="database-emblem" src="/app-icon-192.png" width="192" height="192" alt=""></span>
         <button type="button" data-workspace-target="tab-home">Database Analyzer</button>
       </div>
       <nav class="footer-nav" aria-label="Footer workspace">
@@ -1071,5 +1140,9 @@
       </nav>
     </div>
   </footer>
+  <button id="assistant-launcher" type="button" data-workspace-target="tab-chat" data-tool="ai" aria-label="Open Database Assistant" aria-controls="panel-chat">
+    <img class="assistant-character" src="/database-assistant.webp" width="288" height="316" alt="">
+    <span class="assistant-launcher-label">Database Assistant</span>
+  </button>
 </body>
 </html>

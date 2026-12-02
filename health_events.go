@@ -19,6 +19,12 @@ func (s *appState) healthEvents(ctx context.Context, source string) ([]healthEve
 	if source != "" {
 		query += " WHERE e.source=?"
 		args = append(args, source)
+	} else {
+		query += ` WHERE EXISTS (
+			SELECT 1 FROM source_versions sv JOIN snapshots sn ON sn.id=sv.snapshot
+			WHERE sv.source=e.source AND COALESCE(json_extract(sn.meta,'$.workspace_id'),'')=?
+		)`
+		args = append(args, currentWorkspace(ctx).id)
 	}
 	rows, err := s.db.QueryContext(ctx, query+" ORDER BY e.id DESC LIMIT 50", args...)
 	if err != nil {

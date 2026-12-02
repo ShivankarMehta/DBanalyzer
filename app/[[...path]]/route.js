@@ -6,18 +6,24 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const staticFiles = new Map([
-  ["", "index.html"], ["shared", "shared.html"], ["runner.js", "runner.js"],
+  ["", "index.html"], ["shared", "shared.html"], ["runner.js", "runner.js"], ["transfer.js", "transfer.js"],
+  ...["app.webmanifest", "pwa.js", "service-worker.js", "offline.html", "app-icon-192.png", "app-icon-512.png", "database-assistant.webp"].map(name => [name, name]),
   ...["app.js", "reports.js", "health.js", "workspace.js", "dashboard.js", "financial.js", "quality.js", "business.js", "sharing.js", "share-view.js", "style.css", "database-art.webp", "schema-art.webp", "database-logo.webp",
     "product-dashboard.webp", "product-dashboard-light.webp", "engine-sqlite.gif", "engine-mysql.png", "engine-postgresql.png", "engine-mongodb.ico", "engine-redis.png", "engine-valkey.png",
+    "engine-sqlserver.png", "engine-oracle.png", "engine-db2.png", "engine-dynamodb.svg", "engine-firestore.svg", "engine-cassandra.png",
+    "engine-scylladb.svg", "engine-hbase.svg", "engine-clickhouse.svg", "engine-snowflake.svg", "engine-bigquery.svg", "engine-redshift.svg",
+    "engine-duckdb.png", "engine-neo4j.png", "engine-arangodb.svg", "engine-influxdb.svg", "engine-pinecone.ico", "engine-milvus.png",
+    "engine-mariadb.png", "engine-tidb.png", "engine-cockroachdb.png", "engine-yugabytedb.png", "engine-timescaledb.ico", "engine-couchdb.png",
+    "engine-couchbase.svg", "engine-elasticsearch.png", "engine-opensearch.webp", "engine-qdrant.png", "engine-weaviate.ico", "engine-prometheus.svg",
     "vendor/echarts.min.js", "vendor/tabulator.min.js", "vendor/tabulator_midnight.min.css",
     "vendor/echarts.LICENSE", "vendor/echarts.NOTICE", "vendor/tabulator.LICENSE"].map((name) => [name, name]),
 ]);
 const getRoutes = new Set(["local-workspaces", "database-context", "workspace", "schema-versions", "schema-diff", "report-joins", "health-history", "health-events",
-  "scale-results", "ai-usage", "metrics", "share-email-settings", "ai-settings", "connectors"]);
+  "scale-results", "ai-usage", "metrics", "share-email-settings", "ai-settings", "connectors", "transfer-runs"]);
 const postRoutes = new Set(["database-advisor", "key-scan", "local-workspaces", "database-context", "database-runner", "database-improvements", "financial-dashboard-draft", "financial-dashboard-save",
   "financial-dashboard-explain", "dashboard-xlsx", "workspace", "report-explain", "health", "health-policy",
-  "health-explain", "ai-usage", "analysis-jobs", "export-jobs", "cancel-job", "report-command",
-  "report-draft", "report", "table-page", "dashboard-drill", "quality-check", "health-monitor", "report-xlsx", "analyze", "inspect", "ai-settings", "chat", "share-qr", "share-email", "share-email-settings"]);
+  "health-explain", "ai-usage", "analysis-jobs", "export-jobs", "cancel-job", "report-command", "transfer-tables", "transfer-preview", "transfer-runs",
+  "report-draft", "report", "table-page", "dashboard-drill", "quality-check", "health-monitor", "report-xlsx", "analyze", "inspect", "ai-settings", "local-ai-setup", "chat", "share-qr", "share-email", "share-email-settings"]);
 const securityHeaders = {
   "cache-control": "no-store",
   "x-content-type-options": "nosniff",
@@ -39,9 +45,10 @@ async function route(request, { params }) {
   const post = request.method === "POST";
   if (!post && staticFiles.has(name)) {
     const file = staticFiles.get(name);
-    const type = file.endsWith(".html") ? "text/html" : file.endsWith(".js") ? "text/javascript"
+    const type = file.endsWith(".webmanifest") ? "application/manifest+json"
+      : file.endsWith(".html") ? "text/html" : file.endsWith(".js") ? "text/javascript"
       : file.endsWith(".css") ? "text/css" : "text/plain";
-    const imageType = { webp: "image/webp", png: "image/png", gif: "image/gif", ico: "image/x-icon" }[file.split(".").pop()];
+    const imageType = { webp: "image/webp", png: "image/png", gif: "image/gif", ico: "image/x-icon", svg: "image/svg+xml" }[file.split(".").pop()];
     const contentType = imageType ?? `${type}; charset=utf-8`;
     return new Response(Readable.toWeb(createReadStream(join(process.cwd(), "web", file))), {
       headers: { ...securityHeaders, "content-type": contentType },

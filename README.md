@@ -29,6 +29,26 @@ Open [Database Analyzer](http://127.0.0.1:8765). The built-in store demo loads a
 - **PostgreSQL** uses a database, schema, and read-only account. Catalog inspection runs in a read-only transaction with verified TLS enabled by default. For a private certificate authority, configure the root certificate via `PGSSLROOTCERT`.
 - **MongoDB** uses a connection URI for an account with the database's `read` role. Select the database to inspect collections, views, indexes, and validators. Enable **Infer fields** to inspect names and types in up to 20 documents per collection. The tree, chat, and export include schema metadata and exclude sampled values.
 
+## Browse other database catalogs
+
+Open **Connections**, select an engine, and choose **Inspect database**. Use **Explore tables** to view the catalog. These connectors list up to 500 objects from the selected database, schema, project, or API. Their scope is read-only metadata inspection.
+
+- **SQL Server, Oracle, and Redshift** use a read-only database account and a schema. For Oracle, enter the database service name and schema owner.
+- **IBM Db2** uses an existing Windows ODBC data source configured with the IBM Db2 driver. **DuckDB** opens an existing local file with the official DuckDB CLI available on PATH.
+- **DynamoDB** uses an AWS region and the local AWS credential chain or the selected AWS profile. It needs permission to list tables. **BigQuery** and **Firestore** use Google OAuth access tokens with permission to browse the selected dataset or database.
+- **Cassandra** and **ScyllaDB** use CQL and a keyspace. **HBase** uses the Stargate REST gateway.
+- **ClickHouse** uses its HTTP interface. **Snowflake** uses an account host, OAuth access token, warehouse, database, and schema.
+- **Neo4j** uses the Query API v2 endpoint. **ArangoDB** uses its collections REST endpoint. **InfluxDB** uses its v2 buckets API and a token with bucket read access.
+- **Pinecone** uses a project API key and a local project label. **Milvus** uses the v2 REST API with a database name and, where required, an API key or username and password token.
+
+## Transfer rows between MySQL databases
+
+Open **Data Transfer** in your workspace. Enter both MySQL connections, load the tables, and map each source table to a destination table. Both tables must use InnoDB and have matching column definitions and primary keys. Add parent tables before child tables when foreign keys apply.
+
+Choose **Full copy** or **Changed since**. Incremental copies require a non-null DATETIME or TIMESTAMP column per mapping and a UTC cutoff. Preview the schema match and up to five sample rows per table, then confirm the copy. Duplicate-key conflicts are skipped. The destination account needs permission to insert into the target tables.
+
+The Go service records committed batch counts and errors in workspace history. A failed batch rolls back while previously committed batches remain. A service restart marks active copies as interrupted. Saved history excludes connection passwords and sample rows.
+
 ## Inspect, ask, and export
 
 - Select **View details** on an object in the schema tree for column types, keys, defaults, and index metadata. **View table rows** opens a read-only browser for a table, view, or collection. Choose 25, 50, or 100 rows per page, navigate sequentially, or enter a page number. Data is read on demand, so edits to the source between page requests can shift rows.
@@ -71,7 +91,7 @@ Inspect a table in **Schema** and open **Show relationships** to see immediate f
 
 Define aggregates, required filters, and units under **Glossary → Business metrics**. Apply a metric in **Reports** or name it in an AI report request. Applying a metric copies its current definition into the report builder.
 
-In **Data Quality**, configure and run checks for missing values, duplicate keys, stale dates, and values outside an allowed list. The count includes all failing records, and the preview shows up to 25. Missing values are SQL NULL or missing or null MongoDB fields. Duplicate checks count every record in a repeated non-null key group. Freshness compares the field to the displayed cutoff date. You can save and reopen checks for the same source.
+In **Data Quality**, configure and run checks for missing values, duplicate keys, stale dates, and values outside an allowed list. The count includes all failing records, and the preview shows up to 25. Missing values are SQL NULL or missing or null MongoDB fields. Duplicate checks count every record in a repeated non-null key group. Freshness compares the field to the displayed cutoff date. Previously saved checks can still be reopened for the same source.
 
 ## Share rows or a SQL snippet
 

@@ -23,11 +23,32 @@ let analysisReport = "";
 const compactWorkspace = matchMedia("(max-width: 820px)");
 const tabList = get("workspace-tabs");
 const workspaceTabs = [...tabList.querySelectorAll('[role="tab"]')];
+const sidebarTabs = workspaceTabs.filter(tab => !tab.hidden);
 const mobileMenu = get("mobile-menu");
 const mobileMenuToggle = get("mobile-menu-toggle");
 const workspaceNav = get("workspace-nav");
 const workspaceNavHome = workspaceNav.parentNode;
 const workspaceBrand = get("workspace-brand");
+const sidebarToggle = get("sidebar-toggle");
+
+function setSidebarCollapsed(collapsed) {
+  document.documentElement.toggleAttribute("data-sidebar-collapsed", collapsed);
+  const label = collapsed ? "Expand sidebar" : "Collapse sidebar";
+  sidebarToggle.setAttribute("aria-expanded", String(!collapsed));
+  sidebarToggle.setAttribute("aria-label", label);
+  sidebarToggle.title = label;
+  for (const tab of workspaceTabs) {
+    if (collapsed && !compactWorkspace.matches) tab.title = tab.textContent.trim();
+    else tab.removeAttribute("title");
+  }
+}
+
+let sidebarCollapsed = localStorage.getItem("analyzer-sidebar-collapsed") === "true";
+sidebarToggle.addEventListener("click", () => {
+  sidebarCollapsed = !sidebarCollapsed;
+  localStorage.setItem("analyzer-sidebar-collapsed", String(sidebarCollapsed));
+  setSidebarCollapsed(sidebarCollapsed);
+});
 
 function placeWorkspaceNavigation() {
   if (compactWorkspace.matches) {
@@ -37,6 +58,7 @@ function placeWorkspaceNavigation() {
     if (mobileMenu.open) mobileMenu.close();
     workspaceNavHome.append(workspaceBrand, workspaceNav);
   }
+  setSidebarCollapsed(sidebarCollapsed);
 }
 
 placeWorkspaceNavigation();
@@ -46,7 +68,7 @@ mobileMenuToggle.addEventListener("click", () => {
   if (mobileMenu.open) return;
   mobileMenu.showModal();
   mobileMenuToggle.setAttribute("aria-expanded", "true");
-  workspaceTabs.find((tab) => tab.getAttribute("aria-selected") === "true")?.focus();
+  (sidebarTabs.find(tab => tab.getAttribute("aria-selected") === "true") ?? sidebarTabs[0])?.focus();
 });
 
 mobileMenu.addEventListener("close", () => mobileMenuToggle.setAttribute("aria-expanded", "false"));
@@ -116,7 +138,19 @@ document.addEventListener("keydown", (event) => {
   }
 });
 
-function selectWorkspaceTab(selected) {
+const returnSectionButton = get("return-section");
+const sectionHistory = [];
+let currentSectionTab = get("tab-home");
+
+function selectWorkspaceTab(selected, rememberPrevious = true) {
+  if (rememberPrevious && selected !== currentSectionTab) {
+    sectionHistory.push(currentSectionTab);
+    if (sectionHistory.length > 50) sectionHistory.shift();
+  }
+  currentSectionTab = selected;
+  const previous = sectionHistory.at(-1);
+  returnSectionButton.disabled = !previous && selected.id === "tab-home";
+  returnSectionButton.title = previous ? "Return to " + previous.textContent.trim() : "Return to Home";
   const location = get("console-section");
   location.textContent = selected.textContent.trim();
   if (selected.dataset.tool) location.dataset.tool = selected.dataset.tool;
@@ -124,7 +158,7 @@ function selectWorkspaceTab(selected) {
   for (const tab of workspaceTabs) {
     const active = tab === selected;
     tab.setAttribute("aria-selected", String(active));
-    tab.tabIndex = active ? 0 : -1;
+    tab.tabIndex = (selected.hidden ? tab === sidebarTabs[0] : active) ? 0 : -1;
     get(tab.getAttribute("aria-controls")).hidden = !active;
   }
   if (compactWorkspace.matches) {
@@ -138,7 +172,20 @@ function selectWorkspaceTab(selected) {
   if (selected.id === "tab-local-workspaces") loadLocalWorkspaces();
   if (selected.id === "tab-sharing") loadShareEmailSettings();
   if (selected.id === "tab-scale") loadScaleResults();
+  if (selected.id === "tab-analysis") loadAnalysisHealth();
+  if (selected.id === "tab-transfer") refreshTransferHistory();
 }
+
+returnSectionButton.addEventListener("click", () => {
+  const previous = sectionHistory.pop() ?? get("tab-home");
+  selectWorkspaceTab(previous, false);
+  window.scrollTo(0, 0);
+  if (returnSectionButton.disabled) {
+    const panel = get(previous.getAttribute("aria-controls"));
+    panel.tabIndex = -1;
+    panel.focus({ preventScroll: true });
+  }
+});
 
 document.addEventListener("click", event => {
     const shortcut = event.target.closest?.("[data-workspace-target]");
@@ -166,19 +213,19 @@ get("workspace-tabs").addEventListener("click", (event) => {
 });
 
 get("workspace-tabs").addEventListener("keydown", (event) => {
-  const index = workspaceTabs.indexOf(event.target);
+  const index = sidebarTabs.indexOf(event.target);
   if (index < 0) return;
   let next;
   switch (event.key) {
-    case "ArrowDown": next = (index + 1) % workspaceTabs.length; break;
-    case "ArrowUp": next = (index + workspaceTabs.length - 1) % workspaceTabs.length; break;
+    case "ArrowDown": next = (index + 1) % sidebarTabs.length; break;
+    case "ArrowUp": next = (index + sidebarTabs.length - 1) % sidebarTabs.length; break;
     case "Home": next = 0; break;
-    case "End": next = workspaceTabs.length - 1; break;
+    case "End": next = sidebarTabs.length - 1; break;
     default: return;
   }
   event.preventDefault();
-  if (!mobileMenu.open) selectWorkspaceTab(workspaceTabs[next]);
-  workspaceTabs[next].focus();
+  if (!mobileMenu.open) selectWorkspaceTab(sidebarTabs[next]);
+  sidebarTabs[next].focus();
 });
 
 function node(tag, text, className) {
@@ -309,6 +356,29 @@ async function loadAiSettings() {
     get("ai-status").textContent = error.message;
   }
 }
+
+get("setup-local-ai").addEventListener("click", async (event) => {
+  const button = event.currentTarget;
+  const status = get("local-ai-setup-status");
+  const download = get("download-ollama");
+  button.disabled = true;
+  download.hidden = true;
+  status.textContent = "Checking Ollama. The first model download may take several minutes.";
+  try {
+    const result = await post("/local-ai-setup", {});
+    if (result.needs_ollama) {
+      download.hidden = false;
+      status.textContent = "Install or start Ollama on this computer, then press Set up local AI again.";
+      return;
+    }
+    await loadAiSettings();
+    status.textContent = result.model + " is ready in Ollama.";
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+});
 
 function showAIUsage(usage) {
   const form = get("ai-usage");
@@ -449,24 +519,91 @@ function populateConnectorSelect(select) {
   }));
 }
 
-function renderConnectorDirectory() {
-  const catalog = connectors.filter(connector => connector.mode);
-  get("connector-directory").replaceChildren(...connectorGroups(catalog).map(([category, items]) => {
-    const card = node("div");
-    const list = node("ul");
+const connectorCardDetails = {
+  sqlite: { site: "https://sqlite.org/", docs: "https://sqlite.org/docs.html", logo: "/engine-sqlite.gif", description: "Open a local database file and run read-only SQL." },
+  mysql: { site: "https://www.mysql.com/", docs: "https://dev.mysql.com/doc/", logo: "/engine-mysql.png", description: "Inspect schemas, run SQL, and review updates on InnoDB." },
+  postgresql: { site: "https://www.postgresql.org/", docs: "https://www.postgresql.org/docs/", logo: "/engine-postgresql.png", description: "Inspect a schema, run SQL, and preview updates across a group." },
+  mongodb: { site: "https://www.mongodb.com/", docs: "https://www.mongodb.com/docs/manual/", logo: "/engine-mongodb.ico", description: "Browse collections, build reports, and check database health." },
+  redis: { site: "https://redis.io/", docs: "https://redis.io/docs/latest/", logo: "/engine-redis.png", description: "Scan a standalone server for keys and view their types and expiration." },
+  valkey: { site: "https://valkey.io/", docs: "https://valkey.io/topics/", logo: "/engine-valkey.png", description: "Browse key metadata and check health on a standalone server." },
+  sqlserver: { site: "https://www.microsoft.com/en-us/sql-server", docs: "https://learn.microsoft.com/sql/sql-server/", logo: "/engine-sqlserver.png", description: "List tables and views in a SQL Server schema." },
+  oracle: { site: "https://www.oracle.com/database/", docs: "https://docs.oracle.com/en/database/", logo: "/engine-oracle.png", description: "List tables and views for an Oracle service and owner." },
+  db2: { site: "https://www.ibm.com/products/db2", docs: "https://www.ibm.com/docs/en/db2", logo: "/engine-db2.png", description: "Browse a Db2 schema through a Windows ODBC data source." },
+  dynamodb: { site: "https://aws.amazon.com/dynamodb/", docs: "https://docs.aws.amazon.com/amazondynamodb/", logo: "/engine-dynamodb.svg", description: "List tables in an AWS region using local AWS credentials." },
+  firestore: { site: "https://firebase.google.com/products/firestore", docs: "https://firebase.google.com/docs/firestore", logo: "/engine-firestore.svg", description: "List top-level collections in a Firestore database." },
+  cassandra: { site: "https://cassandra.apache.org/", docs: "https://cassandra.apache.org/doc/latest/", logo: "/engine-cassandra.png", description: "Browse tables in a Cassandra keyspace through CQL." },
+  scylladb: { site: "https://www.scylladb.com/", docs: "https://docs.scylladb.com/", logo: "/engine-scylladb.svg", description: "Browse tables in a ScyllaDB keyspace through CQL." },
+  hbase: { site: "https://hbase.apache.org/", docs: "https://hbase.apache.org/book.html", logo: "/engine-hbase.svg", description: "List tables through the HBase Stargate REST gateway." },
+  clickhouse: { site: "https://clickhouse.com/", docs: "https://clickhouse.com/docs/", logo: "/engine-clickhouse.svg", description: "List tables and views through the ClickHouse HTTP interface." },
+  snowflake: { site: "https://www.snowflake.com/", docs: "https://docs.snowflake.com/", logo: "/engine-snowflake.svg", description: "List tables and views in a schema through the SQL API." },
+  bigquery: { site: "https://cloud.google.com/bigquery", docs: "https://cloud.google.com/bigquery/docs", logo: "/engine-bigquery.svg", description: "List tables and views in a BigQuery dataset." },
+  redshift: { site: "https://aws.amazon.com/redshift/", docs: "https://docs.aws.amazon.com/redshift/", logo: "/engine-redshift.svg", description: "List tables and views in an Amazon Redshift schema." },
+  duckdb: { site: "https://duckdb.org/", docs: "https://duckdb.org/docs/", logo: "/engine-duckdb.png", description: "Inspect tables and views in a local file using the DuckDB CLI." },
+  neo4j: { site: "https://neo4j.com/", docs: "https://neo4j.com/docs/query-api/current/", logo: "/engine-neo4j.png", description: "List node labels through the Neo4j Query API." },
+  arangodb: { site: "https://arangodb.com/", docs: "https://docs.arango.ai/", logo: "/engine-arangodb.svg", description: "List collections in an ArangoDB database." },
+  influxdb: { site: "https://www.influxdata.com/", docs: "https://docs.influxdata.com/influxdb/v2/", logo: "/engine-influxdb.svg", description: "List buckets through the InfluxDB v2 API." },
+  pinecone: { site: "https://www.pinecone.io/", docs: "https://docs.pinecone.io/", logo: "/engine-pinecone.ico", description: "List vector indexes in a Pinecone project." },
+  milvus: { site: "https://milvus.io/", docs: "https://milvus.io/docs", logo: "/engine-milvus.png", description: "List vector collections in a Milvus database." },
+  mariadb: { site: "https://mariadb.org", docs: "https://mariadb.com/docs/", logo: "/engine-mariadb.png", description: "Inspect a MariaDB schema and run read-only SQL." },
+  tidb: { site: "https://www.pingcap.com", docs: "https://docs.pingcap.com/tidb/stable/", logo: "/engine-tidb.png", description: "Inspect a TiDB schema and run read-only SQL." },
+  cockroachdb: { site: "https://www.cockroachlabs.com", docs: "https://www.cockroachlabs.com/docs/", logo: "/engine-cockroachdb.png", description: "Inspect a CockroachDB schema and run read-only SQL." },
+  yugabytedb: { site: "https://www.yugabyte.com", docs: "https://docs.yugabyte.com/", logo: "/engine-yugabytedb.png", description: "Inspect a YSQL schema and run read-only SQL." },
+  timescaledb: { site: "https://docs.timescale.com", docs: "https://docs.tigerdata.com/", logo: "/engine-timescaledb.ico", description: "Inspect PostgreSQL tables and query time-series data." },
+  pgvector: { site: "https://github.com/pgvector/pgvector", docs: "https://github.com/pgvector/pgvector", logo: "/engine-postgresql.png", description: "Inspect PostgreSQL tables and query vector data." },
+  couchdb: { site: "https://couchdb.apache.org", docs: "https://docs.couchdb.org/", logo: "/engine-couchdb.png", description: "List CouchDB databases through its HTTP API." },
+  couchbase: { site: "https://www.couchbase.com", docs: "https://docs.couchbase.com/", logo: "/engine-couchbase.svg", description: "List buckets through the Couchbase management API." },
+  elasticsearch: { site: "https://www.elastic.co/elasticsearch", docs: "https://www.elastic.co/docs/", logo: "/engine-elasticsearch.png", description: "List Elasticsearch indices through its HTTP API." },
+  opensearch: { site: "https://opensearch.org", docs: "https://docs.opensearch.org/", logo: "/engine-opensearch.webp", description: "List OpenSearch indices through its HTTP API." },
+  qdrant: { site: "https://qdrant.tech", docs: "https://qdrant.tech/documentation/", logo: "/engine-qdrant.png", description: "List Qdrant collections through its HTTP API." },
+  weaviate: { site: "https://weaviate.io", docs: "https://docs.weaviate.io/weaviate", logo: "/engine-weaviate.ico", description: "Inspect Weaviate collections through its HTTP API." },
+  prometheus: { site: "https://prometheus.io", docs: "https://prometheus.io/docs/", logo: "/engine-prometheus.svg", description: "List Prometheus metric names through its HTTP API." },
+};
+
+function renderConnectorCards() {
+  const cards = get("database-cards");
+  const catalog = connectors.filter(connector => Object.hasOwn(connectorCardDetails, connector.id));
+  cards.replaceChildren();
+  if (!catalog.length) cards.append(node("p", "No supported databases are available."));
+  for (const [category, items] of connectorGroups(catalog)) {
+    const group = node("div", undefined, "database-group");
+    const grid = node("ul", undefined, "product-grid engine-grid");
+    grid.setAttribute("role", "list");
+    group.append(node("h4", category), grid);
     for (const connector of items) {
-      const row = node("li");
-      const button = node("button", connector.label);
-      button.type = "button";
-      button.dataset.workspaceTarget = "tab-connection";
-      button.dataset.connectorChoice = connector.id;
-      button.append(node("small", connectorModeLabel(connector)));
-      row.append(button);
-      list.append(row);
+      const details = connectorCardDetails[connector.id];
+      const card = node("li");
+      const mark = node("a");
+      mark.className = "engine-mark";
+      mark.href = details.site;
+      mark.setAttribute("aria-label", connector.label + " website");
+      const logo = node("img");
+      logo.src = details.logo;
+      logo.alt = "";
+      logo.loading = "lazy";
+      mark.append(logo);
+
+      const mode = connectorModeLabel(connector);
+      const docs = node("a", "Documentation ↗");
+      docs.className = "engine-docs";
+      docs.href = details.docs;
+      docs.target = "_blank";
+      docs.rel = "noopener noreferrer";
+      docs.setAttribute("aria-label", connector.label + " documentation");
+      const configure = node("button", "Set up connection");
+      configure.type = "button";
+      configure.dataset.workspaceTarget = "tab-connection";
+      configure.dataset.connectorChoice = connector.id;
+      configure.setAttribute("aria-label", "Set up " + connector.label + " connection");
+      const actions = node("div");
+      actions.className = "engine-actions";
+      actions.append(docs, configure);
+      card.append(mark, node("h5", connector.label));
+      if (mode) card.append(node("small", mode, "engine-capability"));
+      card.append(node("p", details.description), actions);
+      grid.append(card);
     }
-    card.append(node("h4", category), list);
-    return card;
-  }));
+    cards.append(group);
+  }
 }
 
 async function loadConnectors() {
@@ -475,7 +612,7 @@ async function loadConnectors() {
     if (!response.ok) throw new Error("Could not load database connectors.");
     connectors = await response.json();
     populateConnectorSelect(engine);
-    renderConnectorDirectory();
+    renderConnectorCards();
     document.dispatchEvent(new Event("database-connectors-ready"));
     engine.disabled = false;
     updateEngine();
@@ -503,6 +640,10 @@ async function loadConnectors() {
     else connection.querySelector("button").disabled = false;
   } catch (error) {
     get("connection-status").textContent = error.message;
+    const cards = get("database-cards");
+    if (!cards.querySelector(".database-group")) {
+      cards.textContent = "Could not load supported databases.";
+    }
   }
 }
 
@@ -776,6 +917,7 @@ function applySchema(catalog, source) {
   resetChatThreads();
   get("source").dataset.state = source ? "connected" : "snapshot";
   get("source").textContent = schema.demo?.label ?? `${schema.database} · ${schema.engine}`;
+  get("source").title = get("source").textContent;
   get("home-connection").dataset.state = get("source").dataset.state;
   get("home-source").textContent = get("source").textContent;
   get("home-object-count").textContent = `${new Intl.NumberFormat().format(schema.objects.length)} ${schema.objects.length === 1 ? "object" : "objects"}`;
@@ -1187,7 +1329,7 @@ async function loadLocalWorkspaces(preferredProfile = "") {
     owner.value = owners.has(chosenProfile) ? chosenProfile : "";
     get("local-workspace-owner").textContent = active ? "Created by " + owners.get(active.owner_id) : "Default workspace uses the application-wide AI settings.";
     get("ai-workspace-scope").textContent = active ? "AI settings for " + active.name : "Application-wide AI settings · Default workspace";
-    for (const id of ["console-workspace", "header-workspace-name", "workspace-submenu-name", "home-workspace"]) {
+    for (const id of ["console-workspace", "header-workspace-name", "home-workspace"]) {
       get(id).textContent = active?.name ?? "Default workspace";
     }
     if (activeLocalWorkspace && !active) openLocalWorkspace("");

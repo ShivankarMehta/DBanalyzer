@@ -6,8 +6,6 @@ services:
     buildCommand: go build -trimpath -o database-analyzer .
     startCommand: ./database-analyzer
     envVars:
-      - key: GO_VERSION
-        value: 1.27.4
       - key: CGO_ENABLED
         value: "0"
       - key: ANALYZER_RENDER_DEMO

@@ -11,6 +11,33 @@ import (
 	"testing"
 )
 
+func TestRenderDemoBootstrap(t *testing.T) {
+	t.Setenv("ANALYZER_RENDER_DEMO", "1")
+	t.Setenv("RENDER_EXTERNAL_URL", "https://demo.onrender.com")
+	t.Setenv("ANALYZER_DEMO_TOKEN_SHA256", "")
+	if _, err := loadHostedPolicy(); err == nil {
+		t.Fatal("Render demo must require a reviewer digest")
+	}
+	t.Setenv("ANALYZER_DEMO_TOKEN_SHA256", strings.Repeat("ab", 32))
+	policy, err := loadHostedPolicy()
+	if err != nil || !policy.accounts["reviewer"].allows(renderDemoWorkspace) {
+		t.Fatalf("reviewer configuration failed: %v", err)
+	}
+	state, err := openAppState(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer state.db.Close()
+	for range 2 {
+		if err := state.prepareRenderDemo(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := state.workspaceAIConfig(t.Context(), renderDemoWorkspace); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestHostedWorkspaceAccess(t *testing.T) {
 	state, err := openAppState(t.TempDir())
 	if err != nil {

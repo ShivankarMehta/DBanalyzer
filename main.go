@@ -106,7 +106,7 @@ func handlerWithPolicy(address string, policy *hostedPolicy, states ...*appState
 				fail(http.StatusUnauthorized, "Sign in to Database Analyzer.")
 				return
 			}
-			if r.Method == http.MethodPost && !hostedWriteRoute(r.URL.Path) {
+			if r.Method == http.MethodPost && (!hostedWriteRoute(r.URL.Path) || (policy.publicDemo && !publicDemoPost(r.URL.Path))) {
 				fail(403, "This action is unavailable in hosted mode.")
 				return
 			}
@@ -525,7 +525,7 @@ func handlerWithPolicy(address string, policy *hostedPolicy, states ...*appState
 				return
 			}
 			sample, checkErr := checkHealth(r.Context(), input)
-			if state != nil && checkErr == nil && sample.Status != "fixture" {
+			if state != nil && checkErr == nil && sample.Status != "fixture" && (policy == nil || !policy.publicDemo) {
 				sample, checkErr = state.recordHealth(r.Context(), scopedSourceIdentity(r.Context(), input), sample)
 			}
 			result, err = sample, checkErr
@@ -803,7 +803,8 @@ func main() {
 		}
 		return
 	}
-	if path := os.Getenv("ANALYZER_SCALE_MANIFEST"); path != "" {
+	renderDemo := os.Getenv("ANALYZER_RENDER_DEMO") == "1"
+	if path := os.Getenv("ANALYZER_SCALE_MANIFEST"); path != "" && !renderDemo {
 		manifest, err := readScaleManifest(path)
 		if err != nil {
 			log.Fatal(err)
@@ -819,7 +820,6 @@ func main() {
 		port = "8765"
 	}
 	address := "127.0.0.1:" + port
-	renderDemo := os.Getenv("ANALYZER_RENDER_DEMO") == "1"
 	if renderDemo {
 		address = "0.0.0.0:" + port
 	}

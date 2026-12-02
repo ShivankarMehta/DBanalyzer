@@ -6,7 +6,7 @@ A local browser app that reads a database catalog, builds a searchable schema tr
 
 ### Render Free submission demo
 
-Create a Render Blueprint from this repository to use `render.yaml`. Generate a unique reviewer token from 32 random bytes and encode it as 64 hexadecimal characters. Enter the SHA-256 digest of the token text as `ANALYZER_DEMO_TOKEN_SHA256` in Render. Reviewers sign in as `reviewer` with the original token. Share the token privately.
+Create a Render Blueprint from this repository to use `render.yaml`. The public demo opens without sign-in and provides schema browsing, sample rows, reports, and data quality checks. It uses a dedicated synthetic workspace and blocks shared workspace changes, saved jobs, and custom connections.
 
 The demo creates a fresh workspace with synthetic sources. Render terminates HTTPS and supplies `RENDER_EXTERNAL_URL`. Workspace changes and export history can disappear when the free instance restarts or redeploys.
 

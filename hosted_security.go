@@ -14,7 +14,7 @@ import (
 	"strings"
 )
 
-const renderDemoWorkspace = "c55016942aff49d99033c91dda6477781"
+const renderDemoWorkspace = "5dd50948fcb84506b1ac0626d304481a"
 
 type hostedAccount struct {
 	PasswordSHA256 string   `json:"password_sha256"`
@@ -22,8 +22,9 @@ type hostedAccount struct {
 }
 
 type hostedPolicy struct {
-	origin   string
-	accounts map[string]hostedAccount
+	origin     string
+	accounts   map[string]hostedAccount
+	publicDemo bool
 }
 
 var workspaceIDPattern = regexp.MustCompile("^[a-f0-9]{32}$")
@@ -43,14 +44,7 @@ func loadHostedPolicy() (*hostedPolicy, error) {
 		return nil, errors.New("hosted mode requires an accounts file and an HTTPS origin without a path")
 	}
 	if renderDemo {
-		digestText := os.Getenv("ANALYZER_DEMO_TOKEN_SHA256")
-		digest, err := hex.DecodeString(digestText)
-		if err != nil || len(digest) != sha256.Size {
-			return nil, errors.New("Render demo requires ANALYZER_DEMO_TOKEN_SHA256")
-		}
-		return &hostedPolicy{origin: origin, accounts: map[string]hostedAccount{
-			"reviewer": {PasswordSHA256: digestText, Workspaces: []string{renderDemoWorkspace}},
-		}}, nil
+		return &hostedPolicy{origin: origin, publicDemo: true}, nil
 	}
 	file, err := os.Open(path)
 	if err != nil {
@@ -77,6 +71,9 @@ func loadHostedPolicy() (*hostedPolicy, error) {
 }
 
 func (p *hostedPolicy) authenticate(r *http.Request) (hostedAccount, bool) {
+	if p.publicDemo {
+		return hostedAccount{Workspaces: []string{renderDemoWorkspace}}, true
+	}
 	user, password, ok := r.BasicAuth()
 	account, known := p.accounts[user]
 	if !ok || len(password) != 64 {
@@ -92,6 +89,14 @@ func (p *hostedPolicy) authenticate(r *http.Request) (hostedAccount, bool) {
 	}
 	received := sha256.Sum256([]byte(password))
 	return account, subtle.ConstantTimeCompare(expected[:], received[:]) == 1 && known
+}
+
+func publicDemoPost(path string) bool {
+	switch path {
+	case "/inspect", "/table-page", "/health", "/report", "/report-command", "/report-explain", "/dashboard-drill", "/quality-check":
+		return true
+	}
+	return false
 }
 
 func (a hostedAccount) allows(id string) bool {

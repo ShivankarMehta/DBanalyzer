@@ -14,14 +14,9 @@ import (
 func TestRenderDemoBootstrap(t *testing.T) {
 	t.Setenv("ANALYZER_RENDER_DEMO", "1")
 	t.Setenv("RENDER_EXTERNAL_URL", "https://demo.onrender.com")
-	t.Setenv("ANALYZER_DEMO_TOKEN_SHA256", "")
-	if _, err := loadHostedPolicy(); err == nil {
-		t.Fatal("Render demo must require a reviewer digest")
-	}
-	t.Setenv("ANALYZER_DEMO_TOKEN_SHA256", strings.Repeat("ab", 32))
 	policy, err := loadHostedPolicy()
-	if err != nil || !policy.accounts["reviewer"].allows(renderDemoWorkspace) {
-		t.Fatalf("reviewer configuration failed: %v", err)
+	if err != nil || !policy.publicDemo {
+		t.Fatalf("public demo configuration failed: %v", err)
 	}
 	state, err := openAppState(t.TempDir())
 	if err != nil {
@@ -35,6 +30,27 @@ func TestRenderDemoBootstrap(t *testing.T) {
 	}
 	if _, err := state.workspaceAIConfig(t.Context(), renderDemoWorkspace); err != nil {
 		t.Fatal(err)
+	}
+	app := handlerWithPolicy("10000", policy, state)
+	for _, tc := range []struct {
+		method, path, body string
+		status             int
+	}{
+		{http.MethodGet, "/", "", 200},
+		{http.MethodPost, "/inspect", `{"engine":"demo"}`, 200},
+		{http.MethodPost, "/inspect", `{"engine":"mysql"}`, 400},
+		{http.MethodPost, "/workspace", "{}", 403},
+		{http.MethodPost, "/database-runner", "{}", 403},
+		{http.MethodPost, "/export-jobs", "{}", 403},
+	} {
+		req := httptest.NewRequest(tc.method, policy.origin+tc.path, strings.NewReader(tc.body))
+		req.Header.Set("Origin", policy.origin)
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		app.ServeHTTP(w, req)
+		if w.Code != tc.status {
+			t.Errorf("%s %s returned %d, want %d", tc.method, tc.path, w.Code, tc.status)
+		}
 	}
 }
 

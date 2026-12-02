@@ -11,6 +11,4 @@ services:
       - key: ANALYZER_RENDER_DEMO
         value: "1"
       - key: ANALYZER_STATE_DIR
-        value: /tmp/database-analyzer-demo
-      - key: ANALYZER_DEMO_TOKEN_SHA256
-        sync: false
+        value: /tmp/database-analyzer-public-demo

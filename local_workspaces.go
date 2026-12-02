@@ -31,8 +31,10 @@ type localWorkspace struct {
 }
 
 type localWorkspaceDirectory struct {
-	Profiles   []localProfile   `json:"profiles"`
-	Workspaces []localWorkspace `json:"workspaces"`
+	Profiles         []localProfile   `json:"profiles"`
+	Workspaces       []localWorkspace `json:"workspaces"`
+	Managed          bool             `json:"managed,omitempty"`
+	DefaultWorkspace string           `json:"default_workspace,omitempty"`
 }
 
 type localWorkspaceRequest struct {
@@ -83,6 +85,22 @@ func (s *appState) workspaceDirectory(ctx context.Context) (localWorkspaceDirect
 		directory.Workspaces = append(directory.Workspaces, workspace)
 	}
 	return directory, workspaces.Err()
+}
+
+func (s *appState) prepareRenderDemo(ctx context.Context) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	const owner = "2aec05cf35bc43fbb14fc311a0a8af21"
+	if _, err := tx.ExecContext(ctx, `INSERT INTO local_profiles(id,name) VALUES(?,?) ON CONFLICT(id) DO NOTHING`, owner, "Demo operator"); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO local_workspaces(id,name,owner) VALUES(?,?,?) ON CONFLICT(id) DO NOTHING`, renderDemoWorkspace, "Submission demo", owner); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s *appState) createWorkspaceEntry(ctx context.Context, input localWorkspaceRequest) (record, error) {

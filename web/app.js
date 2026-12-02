@@ -1311,6 +1311,11 @@ async function loadLocalWorkspaces(preferredProfile = "") {
   try {
     const directory = await request;
     if (workspaceDirectoryRequest !== request) return;
+    if (directory.managed && !directory.workspaces.some(workspace => workspace.id === activeLocalWorkspace)) {
+      openLocalWorkspace(directory.default_workspace);
+      return;
+    }
+    localProfileForm.hidden = localWorkspaceForm.hidden = Boolean(directory.managed);
     const owners = new Map(directory.profiles.map(profile => [profile.id, profile.name]));
     const option = (value, name) => {
       const entry = node("option", name);
@@ -1318,7 +1323,7 @@ async function loadLocalWorkspaces(preferredProfile = "") {
       return entry;
     };
     localWorkspacePicker.replaceChildren(
-      option("", "Default workspace"),
+      ...(directory.managed ? [] : [option("", "Default workspace")]),
       ...directory.workspaces.map(workspace => option(workspace.id, workspace.name)),
     );
     const active = directory.workspaces.find(workspace => workspace.id === activeLocalWorkspace);
@@ -1327,7 +1332,8 @@ async function loadLocalWorkspaces(preferredProfile = "") {
     const chosenProfile = preferredProfile || owner.value;
     owner.replaceChildren(option("", "Choose a profile"), ...directory.profiles.map(profile => option(profile.id, profile.name)));
     owner.value = owners.has(chosenProfile) ? chosenProfile : "";
-    get("local-workspace-owner").textContent = active ? "Created by " + owners.get(active.owner_id) : "Default workspace uses the application-wide AI settings.";
+    get("local-workspace-owner").textContent = directory.managed ? "Access is managed by the server operator."
+      : active ? "Created by " + owners.get(active.owner_id) : "Default workspace uses the application-wide AI settings.";
     get("ai-workspace-scope").textContent = active ? "AI settings for " + active.name : "Application-wide AI settings · Default workspace";
     for (const id of ["console-workspace", "header-workspace-name", "home-workspace"]) {
       get(id).textContent = active?.name ?? "Default workspace";

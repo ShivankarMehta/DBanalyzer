@@ -39,11 +39,14 @@ async function route(request, { params }) {
   const port = process.env.PORT || "3000";
   const hosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
   const host = request.headers.get("host");
-  if (!hosts.has(host)) return error(403, "Open the app on localhost.");
+  const publicOrigin = process.env.ANALYZER_PUBLIC_ORIGIN ?? "";
+  const publicRequest = publicOrigin !== "" && publicOrigin === `https://${host}`;
+  if (!hosts.has(host) && !publicRequest) return error(403, "Open the app on localhost.");
 
   const name = path.join("/");
   const post = request.method === "POST";
-  if (!post && staticFiles.has(name)) {
+  const hostedPage = publicOrigin && (name === "" || name === "shared");
+  if (!post && staticFiles.has(name) && !hostedPage) {
     const file = staticFiles.get(name);
     const type = file.endsWith(".webmanifest") ? "application/manifest+json"
       : file.endsWith(".html") ? "text/html" : file.endsWith(".js") ? "text/javascript"
@@ -54,13 +57,13 @@ async function route(request, { params }) {
       headers: { ...securityHeaders, "content-type": contentType },
     });
   }
-  if (post && (request.headers.get("origin") !== `http://${host}`
+  if (post && (request.headers.get("origin") !== (publicRequest ? publicOrigin : `http://${host}`)
       || request.headers.get("content-type") !== "application/json")) {
     return error(403, "Request must come from the local app.");
   }
 
   const allowed = post ? postRoutes.has(name)
-    : getRoutes.has(name) || /^(?:catalogs\/[a-f0-9]+|jobs\/[a-f0-9]+(?:\/download)?)$/.test(name);
+    : hostedPage || getRoutes.has(name) || /^(?:catalogs\/[a-f0-9]+|jobs\/[a-f0-9]+(?:\/download)?)$/.test(name);
   if (!allowed) return error(404, "Page not found.");
   const backendPort = process.env.ANALYZER_BACKEND_PORT || "8766";
   if (!/^\d{1,5}$/.test(backendPort) || Number(backendPort) < 1 || Number(backendPort) > 65535 || backendPort === port) {
@@ -73,14 +76,19 @@ async function route(request, { params }) {
       ...(post ? { body: request.body, duplex: "half" } : {}),
       headers: {
         ...(post ? { origin: upstream, "content-type": "application/json" } : {}),
+        ...(publicOrigin ? { "x-analyzer-hosted": "1" } : {}),
+        ...(request.headers.has("authorization") ? { authorization: request.headers.get("authorization") } : {}),
         "x-analyzer-workspace": request.headers.get("x-analyzer-workspace") ?? "",
       },
       signal: request.signal,
       cache: "no-store",
       redirect: "error",
     });
+    if (publicOrigin && response.headers.get("x-analyzer-hosted") !== "1") {
+      return error(503, "The analyzer backend is not configured for hosted authentication.");
+    }
     const headers = new Headers(securityHeaders);
-    for (const name of ["content-type", "content-disposition"]) {
+    for (const name of ["content-type", "content-disposition", "www-authenticate"]) {
       const value = response.headers.get(name);
       if (value) headers.set(name, value);
     }

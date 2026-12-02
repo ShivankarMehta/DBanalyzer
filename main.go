@@ -65,13 +65,18 @@ type inspection struct {
 }
 
 func handler(address string, states ...*appState) http.Handler {
+	return handlerWithPolicy(address, nil, states...)
+}
+
+func handlerWithPolicy(address string, policy *hostedPolicy, states ...*appState) http.Handler {
 	var state *appState
 	if len(states) > 0 {
 		state = states[0]
 	}
 	web, _ := fs.Sub(assets, "web")
 	origin := func(value string) bool {
-		return value == "http://127.0.0.1:"+address || value == "http://localhost:"+address
+		return value == "http://127.0.0.1:"+address || value == "http://localhost:"+address ||
+			(policy != nil && value == policy.origin)
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -83,12 +88,47 @@ func handler(address string, states ...*appState) http.Handler {
 			_ = json.NewEncoder(w).Encode(value)
 		}
 		fail := func(status int, message string) { reply(status, record{"error": message}) }
-		if !origin("http://" + r.Host) {
+		if policy == nil && r.Header.Get("X-Analyzer-Hosted") != "" {
+			fail(403, "Hosted mode is unavailable.")
+			return
+		}
+		if !origin("http://"+r.Host) && !(policy != nil && "https://"+r.Host == policy.origin) {
 			fail(403, "Open the app on localhost.")
 			return
 		}
+		var account hostedAccount
+		if policy != nil {
+			w.Header().Set("X-Analyzer-Hosted", "1")
+			var authenticated bool
+			account, authenticated = policy.authenticate(r)
+			if !authenticated {
+				w.Header().Set("WWW-Authenticate", `Basic realm="Database Analyzer", charset="UTF-8"`)
+				fail(http.StatusUnauthorized, "Sign in to Database Analyzer.")
+				return
+			}
+			if r.Method == http.MethodPost && !hostedWriteRoute(r.URL.Path) {
+				fail(403, "This action is unavailable in hosted mode.")
+				return
+			}
+			if r.Method == http.MethodGet && r.URL.Path != "/" && r.URL.Path != "/shared" && !hostedReadRoute(r.URL.Path) {
+				info, err := fs.Stat(web, strings.TrimPrefix(r.URL.Path, "/"))
+				if err != nil || !info.Mode().IsRegular() {
+					fail(404, "Page not found.")
+					return
+				}
+			}
+		}
 		if state != nil {
 			scope := workspaceScope{state: state, id: r.Header.Get("X-Analyzer-Workspace")}
+			if policy != nil {
+				if scope.id == "" || r.Method == http.MethodGet && r.URL.Path == "/local-workspaces" {
+					scope.id = account.Workspaces[0]
+				}
+				if !account.allows(scope.id) {
+					fail(403, "You do not have access to this workspace.")
+					return
+				}
+			}
 			if scope.id != "" {
 				if _, err := state.workspaceAIConfig(r.Context(), scope.id); err != nil {
 					fail(400, "Selected workspace is unavailable.")
@@ -255,9 +295,22 @@ func handler(address string, states ...*appState) http.Handler {
 					fail(500, "Could not load local workspaces.")
 					return
 				}
+				if policy != nil {
+					directory = account.filterDirectory(directory)
+				}
 				reply(200, directory)
 			case "/connectors":
-				reply(200, connectors)
+				if policy == nil {
+					reply(200, connectors)
+				} else {
+					available := []connector{}
+					for _, item := range connectors {
+						if allowHostedSource(&inspection{Engine: item.ID}) {
+							available = append(available, item)
+						}
+					}
+					reply(200, available)
+				}
 			case "/", "/app.js", "/reports.js", "/health.js", "/workspace.js", "/dashboard.js", "/financial.js", "/quality.js", "/business.js", "/sharing.js", "/runner.js", "/transfer.js", "/share-view.js", "/style.css", "/database-art.webp", "/schema-art.webp", "/database-logo.webp",
 				"/product-dashboard.webp", "/product-dashboard-light.webp", "/engine-sqlite.gif", "/engine-mysql.png", "/engine-postgresql.png", "/engine-mongodb.ico", "/engine-redis.png", "/engine-valkey.png",
 				"/engine-mariadb.png", "/engine-tidb.png", "/engine-cockroachdb.png", "/engine-yugabytedb.png", "/engine-timescaledb.ico",
@@ -283,7 +336,7 @@ func handler(address string, states ...*appState) http.Handler {
 			fail(403, "Request must come from the local app.")
 			return
 		}
-		body := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<20))
+		body := appRequestDecoder{Decoder: json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<20)), hosted: policy != nil, path: r.URL.Path}
 		var result any
 		var err error
 		switch r.URL.Path {
@@ -757,11 +810,19 @@ func main() {
 		}
 		registerScaleFixtures(manifest)
 	}
+	policy, err := loadHostedPolicy()
+	if err != nil {
+		log.Fatal(err)
+	}
 	port := os.Getenv("PORT")
 	if port == "" {
 		port = "8765"
 	}
 	address := "127.0.0.1:" + port
+	renderDemo := os.Getenv("ANALYZER_RENDER_DEMO") == "1"
+	if renderDemo {
+		address = "0.0.0.0:" + port
+	}
 	dir := os.Getenv("ANALYZER_STATE_DIR")
 	if dir == "" {
 		base, err := os.UserConfigDir()
@@ -775,11 +836,25 @@ func main() {
 		log.Fatal(err)
 	}
 	defer state.db.Close()
+	if renderDemo {
+		if err := state.prepareRenderDemo(context.Background()); err != nil {
+			log.Fatal(err)
+		}
+	}
+	if policy != nil {
+		for _, account := range policy.accounts {
+			for _, workspace := range account.Workspaces {
+				if _, err := state.workspaceAIConfig(context.Background(), workspace); err != nil {
+					log.Fatal("hosted account refers to an unavailable workspace")
+				}
+			}
+		}
+	}
 	reserveCloudCall = state.reserveRequest
 	if err := state.startWorkers(context.Background()); err != nil {
 		log.Fatal(err)
 	}
-	server := &http.Server{Addr: address, Handler: handler(port, state), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 20 * time.Second, IdleTimeout: 60 * time.Second}
+	server := &http.Server{Addr: address, Handler: handlerWithPolicy(port, policy, state), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 20 * time.Second, IdleTimeout: 60 * time.Second}
 	fmt.Println("Database Analyzer is available at http://" + address)
 	log.Fatal(server.ListenAndServe())
 }

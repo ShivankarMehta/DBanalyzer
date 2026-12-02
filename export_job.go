@@ -118,7 +118,7 @@ func (s *appState) runExportJob(ctx context.Context, entry *job, input reportInp
 		end := strconv.Itoa(4 + len(chartRows))
 		if err := file.AddChart("Chart", "A2", &excelize.Chart{
 			Type:   excelCharts[report.Chart],
-			Title:  []excelize.RichTextRun{{Text: report.Title}},
+			Title:  excelize.ChartTitle{Paragraph: []excelize.RichTextRun{{Text: report.Title}}},
 			Series: []excelize.ChartSeries{{Name: "Report!$B$4", Categories: "Report!$A$5:$A$" + end, Values: "Report!$B$5:$B$" + end}},
 		}); err != nil {
 			return err

@@ -127,7 +127,7 @@ func writeReportSheet(file *excelize.File, sheet string, report reportData) erro
 		end := strconv.Itoa(4 + report.ChartRows)
 		reference := "'" + sheet + "'!"
 		chart := &excelize.Chart{Type: excelCharts[report.Chart],
-			Title:  []excelize.RichTextRun{{Text: report.Title}},
+			Title:  excelize.ChartTitle{Paragraph: []excelize.RichTextRun{{Text: report.Title}}},
 			Series: []excelize.ChartSeries{{Name: reference + "$B$4", Categories: reference + "$A$5:$A$" + end, Values: reference + "$B$5:$B$" + end}},
 		}
 		if err := file.AddChart(sheet, "D4", chart); err != nil {

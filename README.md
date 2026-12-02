@@ -4,6 +4,12 @@ A local browser app that reads a database catalog, builds a searchable schema tr
 
 ## Start the app
 
+### Render Free submission demo
+
+Create a Render Blueprint from this repository to use `render.yaml`. Generate a unique reviewer token from 32 random bytes and encode it as 64 hexadecimal characters. Enter the SHA-256 digest of the token text as `ANALYZER_DEMO_TOKEN_SHA256` in Render. Reviewers sign in as `reviewer` with the original token. Share the token privately.
+
+The demo creates a fresh workspace with synthetic sources. Render terminates HTTPS and supplies `RENDER_EXTERNAL_URL`. Workspace changes and export history can disappear when the free instance restarts or redeploys.
+
 ### Next.js entry point
 
 The Next.js App Router serves the analyzer workspace and forwards its API requests to the local Go service. This migration stage keeps database adapters, AI settings, and background jobs in Go and uses the existing workspace state. Next.js requires Node.js 20.9 or later.
@@ -16,7 +22,24 @@ Set `ANALYZER_BACKEND_PORT` on the Next.js process if the Go service uses a diff
 
 ### Go service
 
-Run from this folder with Go 1.25 or later. Go downloads the database drivers on the first build.
+Run from this folder with Go 1.27.4 or later. Go downloads the database drivers on the first build.
+
+### Hosted access
+
+The Go service binds to localhost. For hosted access, create the workspaces locally first, then set `ANALYZER_ACCOUNTS_FILE` to an operator-owned JSON file and `ANALYZER_PUBLIC_ORIGIN` to the exact HTTPS origin, such as `https://db.example.com`. Configure the HTTPS reverse proxy to preserve the public Host and Authorization headers. When using the Next.js proxy, set the same public origin for both services.
+
+```json
+{
+  "analyst": {
+    "password_sha256": "<SHA-256 hex digest of the access token>",
+    "workspaces": ["<existing workspace ID>"]
+  }
+}
+```
+
+Generate a unique access token for each account from 32 cryptographically random bytes, encoded as 64 hexadecimal characters. Hash the token text itself and store only the digest in the accounts file. Users sign in through the browser with their username and the token. Keep the accounts file private and restart the service to apply membership changes. Protect the HTTPS endpoint with request limits at the reverse proxy.
+
+Hosted mode permits built-in demos and operator-configured scale fixtures. Use read-only credentials and restrict deployment egress to the configured fixture destinations. Hosted SQL Runner is limited to demo reads. Connection creation, transfers, email, AI requests and provisioning, and workspace creation remain available in the localhost workflow.
 
 ```powershell
 go run .

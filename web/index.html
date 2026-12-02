@@ -1,0 +1,1075 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Database Analyzer</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="icon" type="image/webp" href="/database-logo.webp">
+  <script src="/reports.js" defer></script>
+  <script src="/health.js" defer></script>
+  <script src="/dashboard.js" defer></script>
+  <script src="/financial.js" defer></script>
+  <script src="/workspace.js" defer></script>
+  <script src="/quality.js" defer></script>
+  <script src="/business.js" defer></script>
+  <script src="/app.js" defer></script>
+  <script src="/sharing.js" defer></script>
+  <script src="/runner.js" defer></script>
+</head>
+<body>
+  <header class="workspace-header">
+    <button type="button" id="mobile-menu-toggle" aria-controls="mobile-menu" aria-expanded="false"><span class="menu-lines" aria-hidden="true"></span><span>Menu</span></button>
+    <span id="source">No schema loaded</span>
+    <div class="header-tools">
+      <button id="active-workspace-shortcut" type="button" data-workspace-target="tab-local-workspaces" title="Switch workspace"><span id="header-workspace-name">Default workspace</span><span class="header-chevron" aria-hidden="true"></span></button>
+      <button id="open-command-palette" type="button" aria-label="Open command palette"><span class="header-search-icon" aria-hidden="true"></span><span>Search</span><kbd>Ctrl K</kbd></button>
+      <button id="theme-toggle" type="button">Dark mode</button>
+    </div>
+  </header>
+  <dialog id="command-palette" aria-labelledby="command-palette-title">
+    <div class="heading"><h2 id="command-palette-title">Go to section</h2><form method="dialog"><button>Close</button></form></div>
+    <label>Search sections <input id="command-search" type="search" autocomplete="off"></label>
+    <div id="command-results"></div>
+  </dialog>
+  <dialog id="mobile-menu" aria-labelledby="mobile-menu-title">
+    <div class="mobile-menu-frame">
+      <div class="mobile-menu-heading"><h2 id="mobile-menu-title">Workspace</h2><form method="dialog"><button>Close</button></form></div>
+      <div id="mobile-menu-content"></div>
+    </div>
+  </dialog>
+  <div class="workspace-rail" id="workspace-rail">
+    <div class="workspace-brand" id="workspace-brand">
+      <button class="brand-mark" type="button" data-workspace-target="tab-home" aria-label="Database Analyzer home">
+        <img src="/database-logo.webp" width="192" height="192" alt="">
+      </button>
+      <h1>Database Analyzer</h1>
+    </div>
+  <nav class="workspace-nav" id="workspace-nav" aria-label="Database Analyzer">
+    <div id="workspace-tabs" role="tablist" aria-label="Workspace" aria-orientation="vertical">
+      <div class="nav-group" role="presentation">
+      <button type="button" role="tab" id="tab-home" aria-selected="true" aria-controls="panel-home">Home</button>
+      <button type="button" role="tab" id="tab-local-workspaces" data-tool="workspace" aria-selected="false" aria-controls="panel-local-workspaces" tabindex="-1">Workspaces</button>
+      </div>
+      <div class="workspace-submenu" role="presentation">
+      <span class="nav-caption workspace-submenu-name" id="workspace-submenu-name" aria-hidden="true">Default workspace</span>
+      <div class="nav-group" role="presentation">
+      <button type="button" role="tab" id="tab-connection" data-tool="connections" aria-selected="false" aria-controls="panel-connection" tabindex="-1">Connections</button>
+      <button type="button" role="tab" id="tab-schema" data-tool="schema" aria-selected="false" aria-controls="panel-schema" tabindex="-1">Explore tables</button>
+      <button type="button" role="tab" id="tab-runner" data-tool="sql" aria-selected="false" aria-controls="panel-runner" tabindex="-1">Database Runner</button>
+      <button type="button" role="tab" id="tab-chat" data-tool="ai" aria-selected="false" aria-controls="panel-chat" tabindex="-1">Ask a question</button>
+      <button type="button" role="tab" id="tab-advisor" data-tool="ai" aria-selected="false" aria-controls="panel-advisor" tabindex="-1">Database Advisor</button>
+      </div>
+      <div class="nav-group" role="presentation">
+      <span class="nav-caption" aria-hidden="true">Data &amp; reporting</span>
+      <button type="button" role="tab" id="tab-reports" data-tool="reports" aria-selected="false" aria-controls="panel-reports" tabindex="-1">Build a report</button>
+      <button type="button" role="tab" id="tab-sharing" data-tool="sharing" aria-selected="false" aria-controls="panel-sharing" tabindex="-1">Share data</button>
+      <button type="button" role="tab" id="tab-dashboards" data-tool="reports" aria-selected="false" aria-controls="panel-dashboards" tabindex="-1">Dashboards</button>
+      <button type="button" role="tab" id="tab-glossary" data-tool="metrics" aria-selected="false" aria-controls="panel-glossary" tabindex="-1">Terms and metrics</button>
+      <button type="button" role="tab" id="tab-quality" data-tool="health" aria-selected="false" aria-controls="panel-quality" tabindex="-1">Check data quality</button>
+      </div>
+      <div class="nav-group" role="presentation">
+      <span class="nav-caption" aria-hidden="true">Operations</span>
+      <button type="button" role="tab" id="tab-analysis" data-tool="health" aria-selected="false" aria-controls="panel-analysis" tabindex="-1">Health and analysis</button>
+      <button type="button" role="tab" id="tab-settings" data-tool="ai" aria-selected="false" aria-controls="panel-settings" tabindex="-1">AI Settings</button>
+      <button type="button" role="tab" id="tab-scale" data-tool="health" aria-selected="false" aria-controls="panel-scale" tabindex="-1">Benchmark results</button>
+      </div>
+      </div>
+    </div>
+  </nav>
+  </div>
+  <main>
+    <nav class="console-location" aria-label="Current section">
+      <span id="console-workspace">Default workspace</span><span aria-hidden="true">/</span>
+      <span id="console-section" aria-current="page">Home</span>
+    </nav>
+    <p id="health-notice" role="status" hidden></p>
+    <section id="panel-home" role="tabpanel" aria-labelledby="tab-home">
+      <div class="product-hero">
+        <div class="product-hero-copy">
+          <p class="product-workspace-label"><span id="home-workspace">Default workspace</span></p>
+          <h2>Database Analyzer</h2>
+          <p>Inspect schemas, run SQL, and turn database results into reports from a single workspace.</p>
+          <div class="report-actions">
+            <button type="button" class="workspace-connections" data-workspace-target="tab-runner">Open SQL workbench</button>
+            <button type="button" data-workspace-target="tab-connection">Connect a database</button>
+          </div>
+        </div>
+        <img id="home-hero-art" src="/product-dashboard-light.webp" width="1200" height="800" alt="" fetchpriority="high">
+        <div class="product-connection" id="home-connection">
+          <div><span>Current source</span><strong id="home-source">No schema loaded</strong></div>
+          <div id="home-schema-summary" hidden><span>Schema</span><strong id="home-object-count"></strong></div>
+        </div>
+      </div>
+      <section class="product-section workflow-section" aria-labelledby="product-workflow-title">
+        <h3 id="product-workflow-title">How the tools fit together</h3>
+        <p class="workflow-guide">Choose a workspace and inspect a database. Then follow the branch that matches your task.</p>
+        <ul class="workflow-tree" role="list">
+          <li>
+            <button class="workflow-node" data-tool="workspace" type="button" data-workspace-target="tab-local-workspaces">
+              <strong>Choose a workspace</strong><span>Use the default or open your own.</span>
+            </button>
+            <ul class="workflow-trunk" role="list">
+              <li>
+                <button class="workflow-node" data-tool="connections" type="button" data-workspace-target="tab-connection">
+                  <strong>Connect &amp; inspect</strong><span>Pick an engine or try a built-in demo.</span>
+                </button>
+                <ul class="workflow-branches" role="list">
+                  <li data-tool="schema">
+                    <div class="workflow-branch">
+                      <h4>Explore &amp; query</h4>
+                      <p>Browse rows and relationships, run SQL, or ask about the schema.</p>
+                      <button type="button" data-workspace-target="tab-schema">Explore tables</button>
+                      <button type="button" data-workspace-target="tab-runner">SQL workbench</button>
+                      <button type="button" data-workspace-target="tab-chat">Ask AI</button>
+                    </div>
+                  </li>
+                  <li data-tool="reports">
+                    <div class="workflow-branch">
+                      <h4>Report &amp; share</h4>
+                      <p>Turn query results into charts, dashboards, or a share link.</p>
+                      <button type="button" data-workspace-target="tab-reports">Build reports</button>
+                      <button type="button" data-workspace-target="tab-dashboards">Dashboards</button>
+                      <button type="button" data-workspace-target="tab-sharing">Share data</button>
+                    </div>
+                  </li>
+                  <li data-tool="health">
+                    <div class="workflow-branch">
+                      <h4>Monitor &amp; check</h4>
+                      <p>Review database health and check for data quality issues.</p>
+                      <button type="button" data-workspace-target="tab-analysis">Database health</button>
+                      <button type="button" data-workspace-target="tab-quality">Data quality</button>
+                    </div>
+                  </li>
+                  <li data-tool="sql">
+                    <div class="workflow-branch">
+                      <h4>Manage database groups</h4>
+                      <p>Compare schemas and preview updates across matching databases.</p>
+                      <button type="button" data-workspace-target="tab-runner" data-workspace-focus="runner-group-title">Open group tools</button>
+                    </div>
+                  </li>
+                </ul>
+              </li>
+            </ul>
+          </li>
+        </ul>
+      </section>
+      <section class="product-section" aria-labelledby="product-databases-title">
+        <div class="heading"><h3 id="product-databases-title">Supported databases</h3><button type="button" data-workspace-target="tab-connection">View connections</button></div>
+        <ul class="product-grid engine-grid" role="list">
+          <li>
+            <a class="engine-mark" href="https://sqlite.org/" aria-label="SQLite website"><img src="/engine-sqlite.gif" alt="" loading="lazy"></a>
+            <h4>SQLite</h4><p>Open a local database file and run read-only SQL.</p>
+            <a class="engine-docs" href="https://sqlite.org/docs.html" aria-label="SQLite documentation" target="_blank" rel="noopener noreferrer">Documentation <span aria-hidden="true">↗</span></a>
+          </li>
+          <li>
+            <a class="engine-mark" href="https://www.mysql.com/" aria-label="MySQL website"><img src="/engine-mysql.png" alt="" loading="lazy"></a>
+            <h4>MySQL</h4><p>Inspect schemas, run SQL, and review updates on InnoDB.</p>
+            <a class="engine-docs" href="https://dev.mysql.com/doc/" aria-label="MySQL documentation" target="_blank" rel="noopener noreferrer">Documentation <span aria-hidden="true">↗</span></a>
+          </li>
+          <li>
+            <a class="engine-mark" href="https://www.postgresql.org/" aria-label="PostgreSQL website"><img src="/engine-postgresql.png" alt="" loading="lazy"></a>
+            <h4>PostgreSQL</h4><p>Inspect a schema, run SQL, and preview updates across a group.</p>
+            <a class="engine-docs" href="https://www.postgresql.org/docs/" aria-label="PostgreSQL documentation" target="_blank" rel="noopener noreferrer">Documentation <span aria-hidden="true">↗</span></a>
+          </li>
+          <li>
+            <a class="engine-mark" href="https://www.mongodb.com/" aria-label="MongoDB website"><img src="/engine-mongodb.ico" alt="" loading="lazy"></a>
+            <h4>MongoDB</h4><p>Browse collections, build reports, and check database health.</p>
+            <a class="engine-docs" href="https://www.mongodb.com/docs/manual/" aria-label="MongoDB documentation" target="_blank" rel="noopener noreferrer">Documentation <span aria-hidden="true">↗</span></a>
+          </li>
+          <li>
+            <a class="engine-mark" href="https://redis.io/" aria-label="Redis website"><img src="/engine-redis.png" alt="" loading="lazy"></a>
+            <h4>Redis</h4><p>Scan a standalone server for keys and view their types and expiration.</p>
+            <a class="engine-docs" href="https://redis.io/docs/latest/" aria-label="Redis documentation" target="_blank" rel="noopener noreferrer">Documentation <span aria-hidden="true">↗</span></a>
+          </li>
+          <li>
+            <a class="engine-mark" href="https://valkey.io/" aria-label="Valkey website"><img src="/engine-valkey.png" alt="" loading="lazy"></a>
+            <h4>Valkey</h4><p>Browse key metadata and check health on a standalone server.</p>
+            <a class="engine-docs" href="https://valkey.io/topics/" aria-label="Valkey documentation" target="_blank" rel="noopener noreferrer">Documentation <span aria-hidden="true">↗</span></a>
+          </li>
+        </ul>
+      </section>
+      <section class="product-section" aria-labelledby="connector-directory-title">
+        <h3 id="connector-directory-title">Additional database connectors</h3>
+        <p>SQL presets use an existing driver. Metadata connectors list objects through the service’s HTTP API.</p>
+        <div class="connector-directory" id="connector-directory"></div>
+        <h4>Databases without a connector yet</h4>
+        <ul class="connector-backlog">
+          <li><strong>Relational</strong> · Microsoft SQL Server, Oracle Database, IBM Db2</li>
+          <li><strong>Document and key-value</strong> · Amazon DynamoDB, Firebase Firestore</li>
+          <li><strong>Wide-column</strong> · Apache Cassandra, ScyllaDB, HBase</li>
+          <li><strong>Analytics</strong> · ClickHouse, Snowflake, Google BigQuery, Amazon Redshift, DuckDB</li>
+          <li><strong>Graph</strong> · Neo4j, ArangoDB</li>
+          <li><strong>Time-series</strong> · InfluxDB</li>
+          <li><strong>Vector</strong> · Pinecone, Milvus</li>
+        </ul>
+      </section>
+      <section class="product-section" aria-labelledby="product-features-title">
+        <div class="heading"><h3 id="product-features-title">Tool workflows</h3></div>
+        <ul class="product-grid feature-grid">
+          <li data-tool="sql" class="product-featured">
+            <h4>SQL workbench</h4>
+            <ol class="tool-flow" role="list"><li>Choose a connection or group.</li><li>Write or open a SQL script.</li><li>Run a read-only statement or explain its plan.</li><li>Filter or export results.</li></ol>
+            <pre aria-label="Example SQL query"><code><span>SELECT</span> 1 <span>AS</span> connection_check;</code></pre>
+            <button type="button" data-workspace-target="tab-runner">Open Database Runner</button>
+          </li>
+          <li data-tool="connections">
+            <h4>Connections</h4>
+            <ol class="tool-flow" role="list"><li>Choose an engine or built-in demo.</li><li>Enter connection details if needed.</li><li>Inspect the database to load its schema.</li></ol>
+            <button type="button" data-workspace-target="tab-connection">Open connections</button>
+          </li>
+          <li data-tool="schema">
+            <h4>Schema explorer</h4>
+            <ol class="tool-flow" role="list"><li>Find a table or collection.</li><li>Open its details to see keys and relationships.</li><li>Page through rows or start a report.</li></ol>
+            <button type="button" data-workspace-target="tab-schema">Explore tables</button>
+          </li>
+          <li data-tool="schema">
+            <h4>Redis &amp; Valkey key browser</h4>
+            <ol class="tool-flow" role="list"><li>Inspect a Redis or Valkey connection.</li><li>Open Keyspace in Explore tables.</li><li>Filter by pattern and page through key types and expiration times.</li></ol>
+            <button type="button" data-workspace-target="tab-schema">Browse keyspace</button>
+          </li>
+          <li data-tool="ai">
+            <h4>AI assistant</h4>
+            <ol class="tool-flow" role="list"><li>Inspect a database and choose a topic.</li><li>Ask a question about the schema.</li><li>Review the answer and referenced objects.</li></ol>
+            <button type="button" data-workspace-target="tab-chat">Ask a question</button>
+          </li>
+          <li data-tool="ai">
+            <h4>Database Advisor</h4>
+            <ol class="tool-flow" role="list"><li>Describe the business use case.</li><li>Attach requirements or design notes.</li><li>Review database choices and the integration plan.</li></ol>
+            <button type="button" data-workspace-target="tab-advisor">Open Database Advisor</button>
+          </li>
+          <li data-tool="reports">
+            <h4>Reports</h4>
+            <ol class="tool-flow" role="list"><li>Choose a sample, table, or AI draft.</li><li>Set the measure, filters, and chart.</li><li>Review the command, run it, and export results.</li></ol>
+            <button type="button" data-workspace-target="tab-reports">Build a report</button>
+          </li>
+          <li data-tool="reports">
+            <h4>Dashboards</h4>
+            <ol class="tool-flow" role="list"><li>Save reports to use as widgets.</li><li>Choose widgets and apply shared filters.</li><li>Run the dashboard and drill into a chart point.</li></ol>
+            <button type="button" data-workspace-target="tab-dashboards">Open dashboards</button>
+          </li>
+          <li data-tool="health">
+            <h4>Database health</h4>
+            <ol class="tool-flow" role="list"><li>Connect a live database and run a health check.</li><li>Set thresholds and enable monitoring.</li><li>Review recent checks, alerts, and recoveries.</li></ol>
+            <button type="button" data-workspace-target="tab-analysis">View health</button>
+          </li>
+          <li data-tool="health">
+            <h4>Data quality</h4>
+            <ol class="tool-flow" role="list"><li>Pick a table, field, and validation rule.</li><li>Run the check.</li><li>Review failing counts and sample rows.</li></ol>
+            <button type="button" data-workspace-target="tab-quality">Check quality</button>
+          </li>
+          <li data-tool="sharing">
+            <h4>Share data</h4>
+            <ol class="tool-flow" role="list"><li>Choose the data to share.</li><li>Generate a link and QR code.</li><li>Copy the link or send it with configured email.</li></ol>
+            <button type="button" data-workspace-target="tab-sharing">Open sharing</button>
+          </li>
+          <li data-tool="connections">
+            <h4>Database groups</h4>
+            <ol class="tool-flow" role="list"><li>Add the databases and compare their schemas.</li><li>Preview an update using a primary key.</li><li>Confirm the update and check each outcome.</li></ol>
+            <button type="button" data-workspace-target="tab-runner" data-workspace-focus="runner-group-title">Manage groups</button>
+          </li>
+          <li data-tool="metrics">
+            <h4>Business metrics</h4>
+            <ol class="tool-flow" role="list"><li>Document the business term.</li><li>Define a measure and its filters.</li><li>Apply the saved metric to a report.</li></ol>
+            <button type="button" data-workspace-target="tab-glossary">Open terms and metrics</button>
+          </li>
+          <li data-tool="workspace">
+            <h4>Workspaces</h4>
+            <ol class="tool-flow" role="list"><li>Create a local profile.</li><li>Use it to create and open a workspace.</li><li>Connect sources and save their groups and reports.</li></ol>
+            <button type="button" data-workspace-target="tab-local-workspaces">Open workspaces</button>
+          </li>
+          <li data-tool="ai">
+            <h4>AI settings &amp; database context</h4>
+            <ol class="tool-flow" role="list"><li>Choose a model for the active workspace.</li><li>Inspect a database and add notes or upload a text file.</li><li>Use your terms in questions or report drafts.</li></ol>
+            <button type="button" data-workspace-target="tab-settings">Open AI settings</button>
+          </li>
+          <li data-tool="health">
+            <h4>Scale benchmark</h4>
+            <ol class="tool-flow" role="list"><li>Open the benchmark results.</li><li>Compare report latency across engines.</li><li>Download measurements when a run is available.</li></ol>
+            <button type="button" data-workspace-target="tab-scale">View benchmark</button>
+          </li>
+        </ul>
+      </section>
+    </section>
+    <section id="panel-local-workspaces" data-tool="workspace" role="tabpanel" aria-labelledby="tab-local-workspaces" hidden>
+      <h2>Workspaces</h2>
+      <p class="section-guide">Create a local profile, then use it to create a workspace with its own AI settings and database context.</p>
+      <p class="section-guide">Profiles record who created a workspace on this installation. They use the same local app access.</p>
+      <div class="workspace-card demo-preview">
+        <label>Active workspace <select id="local-workspace-picker"><option value="">Default workspace</option></select></label>
+        <p id="local-workspace-owner"></p>
+        <div class="report-actions">
+          <button type="button" class="workspace-connections" data-workspace-target="tab-connection">Open connections</button>
+          <button type="button" data-workspace-target="tab-schema">Explore tables</button>
+          <button type="button" data-workspace-target="tab-settings">AI settings for this workspace</button>
+          <button type="button" data-workspace-target="tab-runner">Open Database Runner</button>
+        </div>
+        <p id="local-workspace-status" role="status"></p>
+      </div>
+      <div class="settings-grid">
+        <form id="local-profile-form" class="workspace-card">
+          <h3>Add a local profile</h3>
+          <label>Display name <input name="name" maxlength="80" required></label>
+          <button type="submit">Create profile</button>
+        </form>
+        <form id="local-workspace-form" class="workspace-card">
+          <h3>Create a workspace</h3>
+          <label>Workspace name <input name="name" maxlength="80" required></label>
+          <label>Creator profile <select name="owner" required><option value="">Choose a profile</option></select></label>
+          <button type="submit">Create and open workspace</button>
+        </form>
+      </div>
+    </section>
+    <section id="panel-connection" data-tool="connections" class="connection-workspace" role="tabpanel" aria-labelledby="tab-connection" hidden>
+      <div class="connection-heading">
+        <div class="connection-intro">
+          <h2>Database connections</h2>
+          <p>Connect a database or try a built-in example. Then browse tables, run SQL, or build a report.</p>
+          <div class="report-actions">
+            <a class="connection-setup-link" href="#connection-engine">Set up a connection</a>
+            <button id="try-sample" type="button">Try the store example</button>
+            <button type="button" data-workspace-target="tab-runner">Open Database Runner</button>
+          </div>
+        </div>
+        <div class="database-art-frame" aria-hidden="true">
+          <img class="database-art" src="/database-art.webp" width="960" height="540" alt="">
+        </div>
+      </div>
+      <div class="connection-grid">
+      <form id="connection" class="workspace-card">
+        <h3>Connect a database</h3>
+        <label>Database engine
+          <select id="connection-engine" name="engine" disabled></select></label><div id="connection-fields"></div>
+        <p id="connection-capability" hidden></p>
+        <button type="submit" disabled>Inspect database</button>
+        <p id="connection-status" role="status"></p>
+        <p id="demo-description" hidden></p>
+      </form>
+      <div class="workspace-card catalog-preview" id="catalog-preview" hidden>
+        <div class="heading catalog-heading">
+          <div><h3>Schema overview</h3><span id="catalog-engine"></span></div>
+          <img class="schema-art" src="/schema-art.webp" width="640" height="360" loading="lazy" alt="">
+        </div>
+        <dl class="catalog-stats">
+          <div><dt>Objects</dt><dd id="catalog-object-count"></dd></div>
+          <div><dt>Fields</dt><dd id="catalog-field-count"></dd></div>
+        </dl>
+        <div id="catalog-preview-objects"></div>
+        <div class="report-actions">
+          <button id="browse-schema" type="button">Explore tables</button>
+          <button type="button" data-workspace-target="tab-chat">Ask a question</button>
+          <button type="button" data-workspace-target="tab-reports">See example charts</button>
+        </div>
+      </div>
+      </div>
+      <section class="workspace-card demo-preview" data-demo-preview="connection" aria-label="Demo database and report"></section>
+    </section>
+    <div id="panel-schema" data-tool="schema" class="schema-layout" role="tabpanel" aria-labelledby="tab-schema" hidden>
+      <section>
+        <h2>Database objects</h2>
+        <p class="section-guide">Search for a table, collection, or keyspace. Select View details to inspect it.</p>
+        <input id="search" type="search" aria-label="Filter schema by object or field" placeholder="Filter schema objects and fields" disabled>
+        <div id="tree"></div>
+        <div id="schema-pages" class="report-actions">
+          <button id="schema-previous" type="button" disabled>Previous</button><span id="schema-page-status" role="status"></span><button id="schema-next" type="button" disabled>Next</button>
+        </div>
+      </section>
+      <section class="inspector">
+        <div class="heading inspector-heading"><h2 id="object-title">Schema details</h2><button id="export" disabled>Export context</button></div>
+        <section class="workspace-card demo-preview" data-demo-preview="schema" aria-label="Demo table rows"></section>
+        <div class="report-actions object-actions">
+          <button type="button" id="build-table-report" disabled>Build report from table</button>
+          <span id="object-action-status" role="status"></span>
+        </div>
+        <div id="table-browser" class="workspace-card" role="region" aria-labelledby="table-browser-title">
+          <div class="report-review-frame">
+            <div class="heading report-review-header">
+              <h3 id="table-browser-title" tabindex="-1">Table rows</h3>
+              <button type="button" id="refresh-table-rows" disabled>Refresh rows</button>
+            </div>
+            <form class="table-browser-toolbar" id="table-page-form">
+              <label>Rows per page <select name="size" disabled><option>25</option><option selected>50</option><option>100</option></select></label>
+              <label>Page <input name="page" type="number" min="1" step="1" value="1" required disabled></label>
+              <button type="submit" disabled>Go to page</button>
+              <div class="report-actions table-page-navigation">
+                <button id="table-page-previous" type="button" disabled>Previous</button>
+                <button id="table-page-next" type="button" disabled>Next</button>
+              </div>
+            </form>
+            <div class="table-browser-content">
+              <p id="table-browser-status" role="status">Select a table to see its rows.</p>
+              <div id="table-browser-rows" class="table-wrap" tabindex="0" aria-label="Table page results"></div>
+            </div>
+          </div>
+        </div>
+        <div id="object-details"><p>Select a schema object to inspect its fields and indexes.</p></div>
+        <section id="key-browser" class="workspace-card" aria-labelledby="key-browser-title" hidden>
+          <h3 id="key-browser-title">Key browser</h3>
+          <form id="key-scan-form">
+            <label>Key pattern <input name="pattern" maxlength="128" placeholder="* or cache:*"></label>
+            <div class="report-actions">
+              <button type="submit">Scan keys</button>
+              <button type="button" id="key-scan-next" disabled>Next scan page</button>
+            </div>
+          </form>
+          <p id="key-scan-status" role="status"></p>
+          <div id="key-scan-results" class="table-wrap" tabindex="0" aria-label="Scanned keys"></div>
+        </section>
+      </section>
+      <section class="schema-versions">
+        <h2>Compare schema versions</h2>
+        <p class="section-guide">Choose two snapshots to see which tables, fields, or rules changed.</p>
+        <form id="schema-compare">
+          <div class="report-fields">
+            <label>Earlier snapshot <select name="before"></select></label>
+            <label>Later snapshot <select name="after"></select></label>
+          </div>
+          <button disabled>Compare snapshots</button>
+        </form>
+        <p id="schema-compare-status" role="status">Inspect a source to start recording schema versions.</p>
+        <div id="schema-changes" class="table-wrap"></div>
+      </section>
+    </div>
+      <section id="panel-settings" data-tool="ai" role="tabpanel" aria-labelledby="tab-settings" hidden>
+        <h2>AI settings</h2>
+        <p id="ai-workspace-scope" class="section-guide"></p>
+        <section class="workspace-card demo-preview" aria-labelledby="database-context-title">
+          <h3 id="database-context-title">Database Context</h3>
+          <ol>
+            <li>Inspect a database to choose where to save context.</li>
+            <li>Add notes about business terms, table meanings, status codes, or reporting rules.</li>
+            <li>Ask a question or draft a report using the terms in your notes.</li>
+          </ol>
+          <p id="context-source" class="section-guide"></p>
+          <p class="section-guide">Relevant excerpts are sent to your active AI provider. Select Ollama to process them locally.</p>
+          <form id="context-form">
+            <fieldset id="context-controls" disabled>
+              <div class="report-fields">
+                <label>Note title <input name="title" maxlength="120"></label>
+                <label>Upload a file <input name="document" type="file" accept=".txt,.md,.markdown,.csv,.tsv,.json,.yaml,.yml,.sql,.xml,.log,.rst"></label>
+              </div>
+              <label>Paste notes <textarea name="notes" rows="4" maxlength="65536" placeholder="Example: An active customer has at least one paid order in the last 90 days."></textarea></label>
+              <p class="section-guide">Files must be UTF‑8 text, up to 64 KiB. You can save 20 documents per database.</p>
+              <div class="report-actions">
+                <button type="submit" value="note">Save note</button>
+                <button type="submit" value="file">Upload file</button>
+              </div>
+            </fieldset>
+          </form>
+          <p id="context-status" role="status"></p>
+          <h4>Saved context</h4>
+          <ul id="context-documents" class="context-documents"></ul>
+        </section>
+        <section class="workspace-card demo-preview" data-demo-preview="settings" aria-label="Demo AI task"></section>
+        <p class="section-guide">Choose the AI model used for chat and report drafting. Set a daily limit if you use a cloud provider.</p>
+        <div class="settings-grid">
+        <form id="ai-settings" class="workspace-card">
+          <h3>Model provider</h3>
+          <label>Provider
+            <select name="provider">
+              <option value="ollama">Ollama (local)</option>
+              <option value="openai">OpenAI</option>
+              <option value="anthropic">Anthropic</option>
+              <option value="gemini">Google Gemini</option>
+            </select>
+          </label>
+          <label>Model ID <input name="model" required maxlength="150" placeholder="Enter a model ID from your provider"></label>
+          <label id="api-key-field" hidden>API key
+            <input name="api_key" type="password" autocomplete="off" maxlength="512" disabled>
+          </label>
+          <p id="provider-disclosure" hidden>Chat, schema analysis, and report drafting send relevant schema and prompts to the active provider. Financial analysis sends summarized report results when requested.</p>
+          <button type="submit" disabled>Save AI settings</button>
+          <p id="ai-status" role="status"></p>
+        </form>
+        <form id="ai-usage" class="workspace-card">
+          <h3>App-wide cloud usage</h3>
+          <p id="ai-usage-count"></p>
+          <label>Daily cloud request limit <input type="number" name="daily_limit" min="0" max="100000" step="1" required></label>
+          <p>Enter 0 for unlimited. The limit resets at local midnight and excludes Ollama.</p>
+          <button type="submit" disabled>Save request limit</button>
+          <p id="ai-usage-status" role="status"></p>
+        </form>
+        </div>
+      </section>
+      <section id="panel-reports" data-tool="reports" role="tabpanel" aria-labelledby="tab-reports" hidden>
+        <div class="heading">
+          <h2>Build a report</h2>
+          <button id="download-report" disabled>Download Excel</button>
+        </div>
+        <p class="section-guide">Choose a sample or build your own. Review the query, then run it to see the results.</p>
+        <section class="report-example-panel" aria-labelledby="report-example-title">
+          <h3 id="report-example-title">Example charts</h3>
+          <p id="report-example-source">Generated from built-in synthetic data.</p>
+          <div id="report-example-charts" class="report-example-charts"></div>
+        </section>
+        <section class="workspace-card demo-preview" data-demo-preview="reports" aria-label="Demo report rows"></section>
+        <div id="demo-report-gallery" hidden>
+          <h3>Sample reports</h3>
+          <div id="demo-report-options" class="demo-report-options"></div>
+        </div>
+        <div class="reports-layout">
+        <form id="report-builder">
+          <h3>Choose what to show</h3>
+          <fieldset disabled>
+            <div class="report-fields">
+              <label>Table or collection <select name="table" required></select></label>
+              <label id="report-join-label" hidden>Declared join <select name="join"></select></label>
+              <label>Report
+                <select name="operation">
+                  <option value="count">Count rows by category</option>
+                  <option value="sum">Sum by category</option>
+                  <option value="avg">Average by category</option>
+                  <option value="min">Minimum by category</option>
+                  <option value="max">Maximum by category</option>
+                  <option value="detail">Selected columns</option>
+                </select>
+              </label>
+              <label id="report-group">Category column <select name="group"></select></label>
+              <label id="report-date-group">Date grouping
+                <select name="date_group"><option value="">None</option><option value="day">Day</option><option value="week">Week (Monday)</option><option value="month">Month</option></select>
+              </label>
+              <label id="report-measure" hidden>Numeric column <select name="measure"></select></label>
+              <label id="report-columns" hidden>Columns (select up to eight) <select name="columns" multiple size="5"></select></label>
+              <label id="report-order">Sort by
+                <select name="order"><option value="category">Category</option><option value="value">Value, highest first</option></select>
+              </label>
+              <label id="report-chart">Display
+                <select name="chart">
+                  <option value="column">Column chart</option>
+                  <option value="bar">Bar chart</option>
+                  <option value="line">Line chart</option>
+                  <option value="area">Area chart</option>
+                  <option value="pie">Pie chart</option>
+                  <option value="doughnut">Doughnut chart</option>
+                  <option value="table">Table only</option>
+                </select>
+              </label>
+            </div>
+            <p id="report-join-path" hidden></p>
+            <label id="report-fanout" class="check" hidden><input name="allow_fanout" type="checkbox"> Allow a join that may multiply rows and inflate totals.</label>
+            <div id="report-filters"></div>
+            <button type="button" id="add-report-filter">Add filter</button>
+            <div class="report-actions">
+              <button type="submit">Review report</button>
+              <div class="report-tools">
+                <h3>More report tools</h3>
+                <div class="report-actions">
+                  <button type="button" id="preview-report-command">Preview command</button>
+                  <button type="button" id="preview-query-plan">Preview query plan</button>
+                  <button type="button" id="queue-large-export">Export up to 10,000 rows</button>
+                </div>
+              </div>
+            </div>
+          </fieldset>
+        </form>
+        <aside class="report-library" aria-label="Saved reports and AI drafting">
+        <div id="saved-reports" hidden>
+          <h3>Saved reports</h3>
+          <div class="report-fields">
+            <label>Saved report <select id="saved-report-select"></select></label>
+            <label>Report name <input id="saved-report-name" maxlength="100"></label>
+          </div>
+          <div class="report-actions">
+            <button type="button" id="open-saved-report">Open</button>
+            <button type="button" id="save-report">Save report</button>
+            <button type="button" id="delete-saved-report">Delete</button>
+          </div>
+          <p id="saved-report-status" role="status"></p>
+        </div>
+        <form id="report-draft-form" hidden>
+          <h3>Draft with AI</h3>
+          <label>Describe a report
+            <textarea name="description" maxlength="2000" required placeholder="Show total order quantities by product as a bar chart."></textarea>
+          </label>
+          <label class="check"><input name="selected_table" type="checkbox"> Limit AI to the table selected below</label>
+          <button type="submit">Draft report and SQL</button>
+          <p id="report-draft-status" role="status"></p>
+        </form>
+        <div class="report-fields" id="report-metric-panel" hidden>
+          <label>Business metric <select id="report-metric"></select></label>
+          <button type="button" id="use-report-metric">Apply metric</button>
+        </div>
+        </aside>
+        </div>
+        <div id="report-query-panel" hidden>
+          <h3 id="report-query-title">Read-only command</h3>
+          <button type="button" id="copy-report-command">Copy command</button>
+          <pre id="report-query"></pre>
+        </div>
+        <div id="report-plan-panel" hidden>
+          <h3>Estimated query plan</h3>
+          <ul id="report-plan-notes"></ul>
+          <pre id="report-plan-text"></pre>
+        </div>
+        <section id="report-review" aria-labelledby="report-review-title" hidden tabindex="-1">
+          <div class="report-review-frame">
+            <div class="heading report-review-header">
+              <h3 id="report-review-title">Review report</h3>
+              <button type="button" id="close-report-review">Close review</button>
+            </div>
+            <div class="report-review-body">
+              <div class="review-card"><h4 id="review-command-title">Command</h4><pre id="review-command" tabindex="0"></pre></div>
+              <div class="review-card"><h4>Estimated query plan</h4><ul id="review-plan-notes"></ul><pre id="review-plan" tabindex="0"></pre></div>
+            </div>
+            <div class="report-review-footer">
+              <p id="report-review-status" role="status"></p>
+              <button id="execute-reviewed-report" type="button">Run reviewed report</button>
+            </div>
+          </div>
+        </section>
+        <p id="report-status" role="status"></p>
+        <div class="workspace-card" id="report-history-panel" hidden><h3>Recent runs in this tab</h3><ul id="report-run-history"></ul></div>
+        <div id="large-export" hidden>
+          <p id="large-export-status" role="status"></p>
+          <a id="large-export-download" hidden>Download large workbook</a>
+          <button id="cancel-large-export" type="button" hidden>Cancel export</button>
+        </div>
+        <div id="report-preview" hidden>
+          <h3 id="report-title" tabindex="-1"></h3>
+          <canvas id="report-canvas" hidden role="img" aria-label="Chart of the report results"></canvas>
+          <div id="report-legend" class="report-legend"></div>
+          <div class="report-actions">
+            <button type="button" id="share-report-rows">Share rows on this page</button>
+            <button type="button" id="export-report-csv">Download CSV</button>
+            <button type="button" id="export-report-json">Download JSON</button>
+          </div>
+          <div class="report-fields report-result-controls">
+            <label>Search returned rows <input type="search" id="report-result-filter"></label>
+            <label>Sort returned rows <select id="report-result-sort"></select></label>
+            <label>Rows per page <select id="report-result-page-size"><option>25</option><option>50</option><option>100</option></select></label>
+          </div>
+          <div id="report-data" class="table-wrap"></div>
+          <div class="report-actions report-pagination">
+            <button type="button" id="report-previous-page">Previous page</button>
+            <span id="report-visible-rows" role="status"></span>
+            <button type="button" id="report-next-page">Next page</button>
+          </div>
+        </div>
+      </section>
+      <section id="panel-analysis" data-tool="health" role="tabpanel" aria-labelledby="tab-analysis" hidden>
+        <div class="analysis-layout">
+        <div class="analysis-workspace">
+        <div class="heading">
+          <h2>Analyze the database structure</h2>
+          <button id="analyze" disabled>Analyze full schema</button>
+        </div>
+        <p>Ask your configured AI model to review tables, relationships, and constraints.</p>
+        <section class="workspace-card demo-preview" data-demo-preview="analysis" aria-label="Demo analysis finding"></section>
+        <button id="cancel-analysis" hidden>Cancel analysis</button>
+        <p id="analysis-status" role="status"></p>
+        <pre id="analysis-report" hidden></pre>
+        <section class="health-panel" aria-labelledby="improvements-title">
+          <h2 id="improvements-title">Database improvements</h2>
+          <p>Use the completed schema analysis to draft a change plan with your configured AI provider. Review and apply the plan through your database migration workflow.</p>
+          <div class="actions">
+            <button id="suggest-improvements" type="button" disabled>Generate suggestions</button>
+            <button id="export-improvements" type="button" hidden>Download change plan</button>
+          </div>
+          <p id="improvements-status" role="status">Complete a schema analysis to generate suggestions.</p>
+          <ol id="improvements-list"></ol>
+        </section>
+        </div>
+        <div class="health-panel workspace-card">
+          <h2>Database health</h2>
+          <p class="section-guide">Check if the database is reachable or start monitoring it over time.</p>
+          <div class="report-actions">
+            <button id="check-health" type="button" disabled>Check now</button>
+            <button id="monitor-health" type="button" disabled>Start monitoring</button>
+            <button id="explain-health" type="button" disabled>Explain with AI</button>
+          </div>
+          <div class="health-reading">
+            <p id="health-status" role="status">Connect a database to check its health.</p>
+            <p id="health-last-success"></p>
+          </div>
+          <div id="health-stats" class="table-wrap"></div>
+          <form id="health-policy" hidden>
+            <h3>Alert thresholds</h3>
+            <div class="report-fields">
+              <label>Probe time in ms <input type="number" name="latency_ms" min="0" max="60000" required></label>
+              <label>Consecutive failed checks <input type="number" name="failures" min="0" max="20" required></label>
+            </div>
+            <p>Use 0 to disable a threshold. Monitoring runs every 30 seconds while the local analyzer service is running.</p>
+            <button>Save thresholds</button>
+          </form>
+          <div class="report-actions"><button id="health-notifications" type="button" hidden>Enable desktop notifications</button></div>
+          <ul id="health-alerts" role="status"></ul>
+          <div><h3>Alert and recovery events</h3><ul id="health-events"></ul></div>
+          <div id="health-history" hidden>
+            <h3>Recent checks</h3>
+            <canvas id="health-history-chart" hidden role="img" aria-label="Recent database probe time trend"></canvas>
+            <div id="health-history-legend"></div>
+            <div id="health-history-table" class="table-wrap"></div>
+          </div>
+          <p id="health-ai-status" role="status"></p>
+          <pre id="health-explanation" hidden></pre>
+        </div>
+        </div>
+      </section>
+    <section id="panel-sharing" data-tool="sharing" role="tabpanel" aria-labelledby="tab-sharing" hidden>
+      <h2>Share data</h2>
+      <section class="workspace-card demo-preview" data-demo-preview="sharing" aria-label="Demo shared data"></section>
+      <p class="section-guide">Create a QR code and link from selected report rows or a SQL snippet. Anyone with the link can read its contents.</p>
+      <div class="settings-grid">
+        <form id="share-form" class="workspace-card">
+          <h3>Create a share</h3>
+          <label>Share type <select name="kind"><option value="rows">Selected report rows</option><option value="sql">SQL snippet</option></select></label>
+          <label>Title <input name="title" maxlength="100" required value="Database snapshot"></label>
+          <div id="share-row-options">
+            <p id="share-selection-status">Run a report and select Share rows on this page.</p>
+            <fieldset id="share-columns"><legend>Columns to include</legend></fieldset>
+            <label>Group by <select name="group"><option value="">No grouping</option></select></label>
+            <fieldset id="share-rows"><legend>Rows to include</legend></fieldset>
+          </div>
+          <label id="share-sql-label" hidden>SQL text <textarea name="sql" maxlength="12000" spellcheck="false" placeholder="SELECT …"></textarea></label>
+          <label>Viewer address <input type="url" name="viewer" required></label>
+          <p class="section-guide">The default address opens only on this computer. Use an HTTPS address hosting the share viewer for other recipients.</p>
+          <button type="submit">Generate QR and link</button>
+          <p id="share-status" role="status"></p>
+        </form>
+        <div class="workspace-card share-output">
+          <h3>QR and link</h3>
+          <p id="share-empty">Generate a share to see the QR code and email options.</p>
+          <div id="share-result" hidden>
+            <img id="share-qr" width="256" height="256" alt="Scan to open the shared snapshot">
+            <label>Share link <input id="share-link" type="url" readonly></label>
+            <div class="report-actions">
+              <button id="copy-share-link" type="button">Copy link</button>
+              <a id="open-share-link" target="_blank" rel="noopener noreferrer">Open preview</a>
+              <a id="download-share-qr" download="database-share.png">Download QR</a>
+            </div>
+            <form id="share-email-form">
+              <label>Recipient email <input name="to" type="email" required></label>
+              <button type="submit">Send link and QR by email</button>
+            </form>
+          </div>
+          <div id="share-email-settings" class="financial-panel">
+            <h3>Email configuration</h3>
+            <form id="share-smtp-form">
+              <label>SMTP host <input name="host" required placeholder="smtp.example.com"></label>
+              <div class="report-fields">
+                <label>Port <input name="port" type="number" min="1" max="65535" value="587" required></label>
+                <label>Encryption <select name="security"><option value="starttls">STARTTLS</option><option value="tls">Implicit TLS</option></select></label>
+              </div>
+              <label>Sender address <input name="from" type="email" required></label>
+              <label>SMTP username <input name="username" autocomplete="username"></label>
+              <label>SMTP password or app password <input name="password" type="password" autocomplete="new-password"></label>
+              <button type="submit">Save email settings</button>
+            </form>
+          </div>
+          <p id="share-email-status" role="status"></p>
+        </div>
+      </div>
+    </section>
+    <section id="panel-dashboards" data-tool="reports" role="tabpanel" aria-labelledby="tab-dashboards" hidden>
+      <h2>Dashboards</h2>
+      <section class="workspace-card demo-preview" data-demo-preview="dashboards" aria-label="Demo dashboard"></section>
+      <p class="section-guide">Save reports in Build a report first. Then select them here to see their results together.</p>
+      <div id="financial-dashboard-builder" class="financial-panel" hidden>
+        <h3>Draft a financial dashboard with AI</h3>
+        <form id="financial-draft-form">
+          <label>Financial goal
+            <textarea name="goal" maxlength="2000" required placeholder="Show invoice amounts and invoice counts by billing month. Use the amount_cents column."></textarea>
+          </label>
+          <button type="submit">Draft financial dashboard</button>
+        </form>
+        <p id="financial-draft-status" role="status"></p>
+        <div id="financial-draft-review"></div>
+        <button type="button" id="save-financial-dashboard" hidden>Save reviewed dashboard</button>
+      </div>
+      <form id="dashboard-form" hidden>
+        <div class="report-fields">
+          <label>Saved dashboard <select name="saved"></select></label>
+          <label>Dashboard name <input name="label" maxlength="100"></label>
+          <label>Reports <select name="reports" multiple size="6"></select></label>
+        </div>
+        <h3>Shared filters</h3>
+        <div id="dashboard-filters"></div>
+        <div class="report-actions">
+          <button type="button" id="add-dashboard-filter">Add shared filter</button>
+          <button type="submit">Save dashboard</button>
+          <button type="button" id="run-dashboard">Refresh dashboard</button>
+          <button type="button" id="delete-dashboard">Delete</button>
+          <button type="button" id="download-dashboard" disabled>Download Excel</button>
+        </div>
+      </form>
+      <p id="dashboard-status" role="status">Inspect a database to create a dashboard.</p>
+      <div id="dashboard-results" class="dashboard-grid"></div>
+      <div id="financial-result-panel" class="financial-panel" hidden>
+        <h3>AI financial analysis</h3>
+        <p>The active provider receives a summary of the returned dashboard results. Detail tables contribute row counts.</p>
+        <label class="check"><input type="checkbox" id="financial-include-labels"> Include labels for the largest categories</label>
+        <button type="button" id="explain-financial-dashboard">Analyze refreshed dashboard</button>
+        <p id="financial-explanation-status" role="status"></p>
+        <div id="financial-evidence" class="table-wrap"></div>
+        <pre id="financial-explanation" hidden></pre>
+      </div>
+    </section>
+    <section id="panel-glossary" data-tool="metrics" role="tabpanel" aria-labelledby="tab-glossary" hidden>
+      <h2>Terms and metrics</h2>
+      <section class="workspace-card demo-preview" data-demo-preview="glossary" aria-label="Demo metric"></section>
+      <p class="section-guide">Define business terms and save calculations you want to reuse in reports.</p>
+      <div class="glossary-layout">
+      <div class="workspace-card glossary-terms">
+      <h3>Terms</h3>
+      <form id="glossary-form" hidden>
+        <label>Saved term <select name="saved"></select></label>
+        <label>Term <input name="label" maxlength="100" required></label>
+        <label>Approved definition <textarea name="definition" maxlength="1200" required></textarea></label>
+        <div class="report-actions">
+          <button type="submit">Save definition</button>
+          <button type="button" id="delete-term">Delete</button>
+        </div>
+      </form>
+      <p id="glossary-status" role="status">Inspect a database to add business terms.</p>
+      </div>
+      <form id="metric-form" class="workspace-card" hidden>
+        <h3>Business metrics</h3>
+        <label>Saved metric <select name="saved"></select></label>
+        <label>Name <input name="label" maxlength="100" required></label>
+        <label>Definition <textarea name="definition" maxlength="1200"></textarea></label>
+        <div class="report-fields">
+          <label>Table or collection <select name="table" required></select></label>
+          <label>Aggregation <select name="operation"><option value="count">Count rows</option><option value="sum">Sum</option><option value="avg">Average</option><option value="min">Minimum</option><option value="max">Maximum</option></select></label>
+          <label id="metric-measure" hidden>Measure <select name="measure"></select></label>
+          <label>Unit <input name="unit" maxlength="30" placeholder="USD"></label>
+        </div>
+        <div id="metric-filters"></div>
+        <div class="report-actions">
+          <button type="button" id="add-metric-filter">Add required filter</button>
+          <button type="submit">Save metric</button>
+          <button type="button" id="delete-metric">Delete</button>
+        </div>
+        <p id="metric-status" role="status"></p>
+      </form>
+      </div>
+    </section>
+      <section id="panel-quality" data-tool="health" role="tabpanel" aria-labelledby="tab-quality" hidden>
+        <h2>Check data quality</h2>
+        <section class="workspace-card demo-preview" data-demo-preview="quality" aria-label="Demo quality result"></section>
+        <p class="section-guide">Choose a table, field, and rule. Run the check to see how many records fail and review a sample.</p>
+        <div class="quality-layout">
+        <form id="quality-form" class="workspace-card" hidden>
+          <div class="report-fields">
+            <label>Saved check <select name="saved"></select></label>
+            <label>Check name <input name="label" maxlength="100"></label>
+            <label>Table or collection <select name="table" required></select></label>
+            <label>Rule <select name="rule">
+              <option value="missing">Missing values</option>
+              <option value="duplicate">Duplicate business keys</option>
+              <option value="stale">Stale dates</option>
+              <option value="unexpected">Unexpected categories</option>
+            </select></label>
+          </div>
+          <label id="quality-fields-label">Field <select name="fields" required></select></label>
+          <label id="quality-days" hidden>Maximum age in days <input name="days" type="number" min="1" max="36500" value="30"></label>
+          <div id="quality-allowed" hidden>
+            <label>Allowed value type <select name="value_type"><option value="text">Text</option><option value="number">Number</option></select></label>
+            <label>Allowed values, one per line <textarea name="allowed" maxlength="50000"></textarea></label>
+          </div>
+          <div class="report-actions">
+            <button type="submit" id="run-quality">Run check</button>
+            <button type="button" id="save-quality">Save check</button>
+            <button type="button" id="delete-quality">Delete</button>
+          </div>
+        </form>
+        <div class="workspace-card quality-output">
+          <h3>Check results</h3>
+          <p id="quality-status" role="status">Inspect a database to configure checks.</p>
+          <div id="quality-results" class="table-wrap"></div>
+        </div>
+        </div>
+      </section>
+      <section id="panel-chat" data-tool="ai" role="tabpanel" aria-labelledby="tab-chat" hidden>
+        <h2>Ask about the database</h2>
+        <section class="workspace-card demo-preview" data-demo-preview="chat" aria-label="Demo answer"></section>
+        <p class="section-guide">Choose a topic, then type a question or use a starter.</p>
+        <div id="chat-sections" class="chat-sections" role="group" aria-label="Assistant sections"></div>
+        <div class="workspace-card chat-workspace">
+        <h3 id="chat-section-title">Schema Explorer</h3>
+        <p id="mode-description">Explore tables, columns, and relationships.</p>
+        <div id="chat-starters" class="report-actions" role="group" aria-label="Starter questions"></div>
+        <div id="messages" role="log"></div>
+        <form id="question">
+          <label class="sr" for="prompt">Question</label>
+          <textarea id="prompt" placeholder="How do orders connect to products?" maxlength="4000" required disabled></textarea>
+          <button type="submit" disabled>Ask</button>
+        </form>
+        <p id="chat-status" role="status"></p>
+        </div>
+      </section>
+    <section id="panel-advisor" data-tool="ai" role="tabpanel" aria-labelledby="tab-advisor" hidden>
+      <div class="heading">
+        <h2>Database Advisor</h2>
+        <button type="button" data-workspace-target="tab-settings">Workspace AI settings</button>
+      </div>
+      <p class="section-guide">Describe what you’re building. Get database choices for each type of data and a phased integration plan.</p>
+      <div class="advisor-layout">
+        <form id="advisor-form" class="workspace-card">
+          <h3>Business requirements</h3>
+          <fieldset>
+            <label>Business use case <textarea name="use_case" required rows="6" maxlength="6000" placeholder="What are you building? Describe the data, important queries, and reliability needs."></textarea></label>
+            <label>Requirements or documentation notes <textarea name="notes" rows="4" maxlength="12000" placeholder="Include volume, latency, retention, consistency, existing systems, or budget constraints if known."></textarea></label>
+            <label>Attach documentation <input name="documents" type="file" multiple accept=".txt,.md,.markdown,.csv,.tsv,.json,.yaml,.yml,.sql,.xml,.log,.rst"></label>
+            <p class="section-guide">Up to four UTF-8 text files, 24 KiB total. Your use case and attachments go to the active workspace’s AI provider when you generate a plan.</p>
+            <div class="report-actions">
+              <button type="submit">Generate integration plan</button>
+              <button type="button" id="advisor-example">Fill example use case</button>
+            </div>
+          </fieldset>
+          <p id="advisor-status" role="status"></p>
+        </form>
+        <section class="workspace-card advisor-results" aria-labelledby="advisor-results-title">
+          <div class="heading">
+            <h3 id="advisor-results-title" tabindex="-1">Recommended architecture</h3>
+            <button type="button" id="advisor-download" disabled>Download plan</button>
+          </div>
+          <p id="advisor-empty">Generate a plan to see database recommendations and integration steps.</p>
+          <div id="advisor-output"></div>
+        </section>
+      </div>
+    </section>
+    <section id="panel-runner" data-tool="sql" role="tabpanel" aria-labelledby="tab-runner" hidden>
+      <h2>Database Runner</h2>
+      <form id="runner-form">
+        <fieldset id="runner-controls" aria-label="Database workbench">
+          <div class="runner-dock">
+            <aside class="runner-navigator" aria-labelledby="runner-navigator-title">
+              <h3 id="runner-navigator-title">Database navigator</h3>
+              <p id="runner-active-source">No connection selected</p>
+              <label>Filter objects <input id="runner-object-filter" type="search" placeholder="Filter tables and views"></label>
+              <p id="runner-object-status" role="status"></p>
+              <ul id="runner-objects" aria-label="Database objects"></ul>
+              <div class="report-actions">
+                <button id="runner-object-select" type="button" disabled>Build SELECT</button>
+                <button id="runner-object-inspect" type="button" disabled>Inspect object</button>
+                <button type="button" data-workspace-target="tab-connection">Connections</button>
+              </div>
+            </aside>
+            <div class="runner-editor-dock">
+          <fieldset class="runner-editor">
+            <legend>SQL Editor</legend>
+            <div class="runner-script-bar">
+              <div id="runner-script-tabs" role="tablist" aria-label="SQL scripts"></div>
+              <div class="report-actions">
+                <button type="button" id="runner-new-script">New SQL tab</button>
+                <button type="button" id="runner-close-script">Close tab</button>
+                <label class="runner-open-script">Open SQL file <input id="runner-open-script" type="file" accept=".sql,text/plain"></label>
+                <button type="button" id="runner-save-script">Save SQL file</button>
+              </div>
+            </div>
+            <p id="runner-script-status" role="status"></p>
+            <div id="runner-script-panel" role="tabpanel">
+            <p class="section-guide">Run a read-only SELECT or WITH statement. Use Ctrl or ⌘ + Enter to run it.</p>
+            <div class="report-fields">
+              <label>Run on <select id="runner-scope"><option value="active">Active connection</option><option value="">Entire group</option></select></label>
+              <label>Recent SQL <select id="runner-history"><option value="">Choose a query from this tab</option></select></label>
+            </div>
+            <div class="report-actions runner-toolbar">
+              <button type="submit" value="query" formnovalidate>Run query</button>
+              <button type="submit" value="selection" formnovalidate>Run selection</button>
+              <button type="submit" value="explain" formnovalidate>Explain query</button>
+              <button type="button" id="runner-example">Use example query</button>
+              <button type="submit" value="health" formnovalidate>Check database health</button>
+            </div>
+            <label for="runner-sql" class="sql-editor-label">SQL statement</label>
+            <div class="runner-code">
+              <pre id="runner-line-numbers" aria-hidden="true"></pre>
+              <textarea id="runner-sql" rows="8" maxlength="16384" wrap="off" spellcheck="false" placeholder="SELECT 1 AS connection_check"></textarea>
+            </div>
+            </div>
+
+          </fieldset>
+
+      <section class="runner-result-pane" aria-labelledby="runner-results-title">
+        <h3 id="runner-results-title">Results</h3>
+        <p id="runner-status" role="status">Run a query or inspect an object to see results.</p>
+        <div class="report-actions"><button id="runner-export" type="button" disabled>Export results as JSON</button></div>
+        <label class="runner-result-filter">Filter returned rows <input id="runner-result-filter" type="search" disabled></label>
+        <p id="runner-filter-count" role="status"></p>
+        <div id="runner-results" class="table-wrap" tabindex="0" aria-label="Database results"></div>
+      </section>
+            </div>
+          </div>
+          <div class="runner-tool-grid">
+            <fieldset class="workspace-card runner-tool">
+          <legend id="runner-group-title" tabindex="-1">Database group</legend>
+          <div class="report-fields">
+            <label>Open group <select id="runner-groups"><option value="">New group</option></select></label>
+            <label>Group name <input id="runner-name" maxlength="100"></label>
+          </div>
+          <p class="section-guide">Saved groups belong to this workspace on this browser. Re-enter passwords and MongoDB connection URIs after a reload.</p>
+          <div id="runner-targets" class="report-example-charts"></div>
+          <div class="report-actions">
+            <button id="runner-add" type="button">Add database</button>
+            <button id="runner-save" type="button">Save group</button>
+            <button type="submit" value="compare">Compare schemas</button>
+          </div>
+            </fieldset>
+          <fieldset class="workspace-card runner-tool">
+            <legend>Browse and update records</legend>
+            <p class="section-guide">Use live SQLite, MySQL (InnoDB), or PostgreSQL. An update needs write access. Each database commits separately.</p>
+            <div class="report-fields">
+              <label>Table <input id="runner-table" list="runner-tables"><datalist id="runner-tables"></datalist></label>
+              <label>Primary-key field <input id="runner-key"></label>
+              <label>Primary-key value <input id="runner-key-value"></label>
+              <label>Field to change <input id="runner-column"></label>
+              <label>New value <input id="runner-new-value"></label>
+              <label>Type APPLY to confirm <input id="runner-confirm" autocomplete="off"></label>
+            </div>
+            <div class="report-actions">
+              <button type="submit" value="browse">Show rows from each database</button>
+              <button type="submit" value="structure" formnovalidate>Show columns, indexes and keys</button>
+              <button type="submit" value="preview">Preview update</button>
+              <button type="submit" value="apply" id="runner-apply" disabled>Apply to group</button>
+            </div>
+          </fieldset>
+          </div>
+        </fieldset>
+      </form>
+
+      <div class="report-actions">
+        <button type="button" data-workspace-target="tab-schema">Explore tables</button>
+        <button type="button" data-workspace-target="tab-reports">Build reports</button>
+        <button type="button" data-workspace-target="tab-quality">Check data quality</button>
+        <button type="button" data-workspace-target="tab-analysis">Health and analysis</button>
+      </div>
+    </section>
+    <section id="panel-scale" data-tool="health" role="tabpanel" aria-labelledby="tab-scale" hidden>
+      <div class="heading">
+        <h2>Scale benchmark</h2>
+        <a id="download-scale-results" href="/scale-results" download="scale-results.json" hidden>Download results</a>
+      </div>
+      <p class="section-guide">See how the app performed with a large test database.</p>
+      <p id="scale-summary" role="status"></p>
+      <div id="scale-chart" class="report-example-panel"></div>
+      <div id="scale-results" class="table-wrap"></div>
+    </section>
+  </main>
+  <footer class="workspace-footer">
+    <div class="footer-inner">
+      <div class="footer-brand">
+        <span class="footer-mark" aria-hidden="true"><img src="/database-logo.webp" width="192" height="192" alt=""></span>
+        <button type="button" data-workspace-target="tab-home">Database Analyzer</button>
+      </div>
+      <nav class="footer-nav" aria-label="Footer workspace">
+        <h2>Workspace</h2>
+        <button type="button" data-workspace-target="tab-local-workspaces">Workspaces</button>
+        <button type="button" data-workspace-target="tab-connection">Connections</button>
+        <button type="button" data-workspace-target="tab-runner">SQL workbench</button>
+      </nav>
+      <nav class="footer-nav" aria-label="Footer data tools">
+        <h2>Data tools</h2>
+        <button type="button" data-workspace-target="tab-schema">Explore tables</button>
+        <button type="button" data-workspace-target="tab-reports">Reports</button>
+        <button type="button" data-workspace-target="tab-dashboards">Dashboards</button>
+      </nav>
+      <nav class="footer-nav" aria-label="Footer operations">
+        <h2>Operations</h2>
+        <button type="button" data-workspace-target="tab-analysis">Database health</button>
+        <button type="button" data-workspace-target="tab-quality">Data quality</button>
+        <button type="button" data-workspace-target="tab-settings">AI settings</button>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

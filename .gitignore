@@ -1,0 +1,10 @@
+.go-cache/
+database-analyzer.exe
+__pycache__/
+.scale-demo/
+node_modules/
+.next/
+
+dist/
+.env
+.env.*

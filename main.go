@@ -1,0 +1,728 @@
+package main
+
+import (
+	"context"
+	"embed"
+	"encoding/json"
+	"fmt"
+	"io/fs"
+	"log"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+//go:embed web
+var assets embed.FS
+
+type object struct {
+	Name        string   `json:"name"`
+	Kind        string   `json:"kind"`
+	Namespace   string   `json:"namespace,omitempty"`
+	Description string   `json:"description,omitempty"`
+	Partial     bool     `json:"partial,omitempty"`
+	Fields      []record `json:"fields"`
+	References  []record `json:"references"`
+	Indexes     []record `json:"indexes"`
+	Constraints []record `json:"constraints,omitempty"`
+	SampleCount *int     `json:"sample_count,omitempty"`
+	Validator   any      `json:"validator,omitempty"`
+}
+
+type record map[string]any
+
+func newObject(name, kind string) object {
+	return object{Name: name, Kind: kind, Fields: []record{}, References: []record{}, Indexes: []record{}}
+}
+
+type catalog struct {
+	ConnectorID string    `json:"connector_id,omitempty"`
+	WorkspaceID string    `json:"workspace_id,omitempty"`
+	SourceID    string    `json:"source_id,omitempty"`
+	SnapshotID  string    `json:"snapshot_id,omitempty"`
+	Engine      string    `json:"engine"`
+	Database    string    `json:"database"`
+	Objects     []object  `json:"objects"`
+	Demo        *demoSpec `json:"demo,omitempty"`
+	DemoID      string    `json:"demo_id,omitempty"`
+}
+
+type connection struct {
+	Path, Host, Database, Namespace, User, Password, URI string
+	Port                                                 string
+	TLS                                                  *bool
+	Sample                                               bool
+}
+
+func (c connection) tls() bool { return c.TLS == nil || *c.TLS }
+
+type inspection struct {
+	Engine      string
+	Config      connection
+	ConnectorID string `json:"connector_id,omitempty"`
+}
+
+func handler(address string, states ...*appState) http.Handler {
+	var state *appState
+	if len(states) > 0 {
+		state = states[0]
+	}
+	web, _ := fs.Sub(assets, "web")
+	origin := func(value string) bool {
+		return value == "http://127.0.0.1:"+address || value == "http://localhost:"+address
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+		reply := func(status int, value any) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(status)
+			_ = json.NewEncoder(w).Encode(value)
+		}
+		fail := func(status int, message string) { reply(status, record{"error": message}) }
+		if !origin("http://" + r.Host) {
+			fail(403, "Open the app on localhost.")
+			return
+		}
+		if state != nil {
+			scope := workspaceScope{state: state, id: r.Header.Get("X-Analyzer-Workspace")}
+			if scope.id != "" {
+				if _, err := state.workspaceAIConfig(r.Context(), scope.id); err != nil {
+					fail(400, "Selected workspace is unavailable.")
+					return
+				}
+			}
+			r = r.WithContext(context.WithValue(r.Context(), workspaceScopeKey{}, scope))
+		}
+		if r.Method == http.MethodGet {
+			if state != nil && strings.HasPrefix(r.URL.Path, "/catalogs/") {
+				c, err := state.loadCatalog(r.Context(), strings.TrimPrefix(r.URL.Path, "/catalogs/"))
+				if err != nil {
+					fail(404, "Schema snapshot is unavailable.")
+					return
+				}
+				reply(200, c)
+				return
+			}
+			if state != nil && strings.HasPrefix(r.URL.Path, "/jobs/") {
+				parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/jobs/"), "/")
+				entry, err := state.getJob(r.Context(), parts[0])
+				if err != nil {
+					fail(404, "Job not found.")
+					return
+				}
+				if len(parts) == 1 {
+					reply(200, entry)
+					return
+				}
+				if len(parts) == 2 && parts[1] == "download" && entry.Kind == "export" && entry.Status == "done" {
+					file, err := os.Open(state.workbookPath(entry.ID))
+					if err != nil {
+						fail(404, "The exported workbook is unavailable.")
+						return
+					}
+					defer file.Close()
+					info, err := file.Stat()
+					if err != nil {
+						fail(404, "The exported workbook is unavailable.")
+						return
+					}
+					w.Header().Set("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+					w.Header().Set("Content-Disposition", `attachment; filename="database-report.xlsx"`)
+					http.ServeContent(w, r, "database-report.xlsx", info.ModTime(), file)
+					return
+				}
+				fail(404, "Job output not found.")
+				return
+			}
+			switch r.URL.Path {
+			case "/database-context":
+				if state == nil {
+					fail(503, "Database context is unavailable.")
+					return
+				}
+				docs, err := state.contextDocuments(r.Context(), r.URL.Query().Get("snapshot_id"))
+				if err != nil {
+					fail(400, "Could not load context for this database.")
+					return
+				}
+				reply(200, docs)
+			case "/workspace", "/schema-versions", "/schema-diff", "/report-joins", "/health-history":
+				if state == nil {
+					fail(503, "Workspace data is unavailable.")
+					return
+				}
+				ctx := r.Context()
+				values := r.URL.Query()
+				var data any
+				var err error
+				switch r.URL.Path {
+				case "/workspace":
+					data, err = state.workspaceItems(ctx, values.Get("snapshot_id"))
+				case "/schema-versions":
+					data, err = state.schemaVersions(ctx, values.Get("snapshot_id"))
+				case "/schema-diff":
+					data, err = state.compareSchemas(ctx, values)
+				case "/health-history":
+					data, err = state.loadHealthHistory(ctx, values.Get("snapshot_id"))
+				case "/report-joins":
+					var c catalog
+					c, err = state.reportCatalog(ctx, values.Get("snapshot_id"), values.Get("table"), true)
+					if err == nil {
+						data = declaredJoins(c, values.Get("table"))
+					}
+				}
+				if err != nil {
+					fail(400, err.Error())
+					return
+				}
+				reply(200, data)
+			case "/health-events":
+				if state == nil {
+					fail(503, "Health alerts are unavailable.")
+					return
+				}
+				events, err := state.healthEvents(r.Context(), "")
+				if err != nil {
+					fail(503, "Could not load health alerts.")
+					return
+				}
+				reply(200, events)
+			case "/scale-results":
+				manifest := os.Getenv("ANALYZER_SCALE_MANIFEST")
+				if manifest == "" {
+					fail(404, "Run scripts/Start-ScaleDemo.ps1 and start the app with its manifest to view scale results.")
+					return
+				}
+				data, err := os.ReadFile(filepath.Join(filepath.Dir(manifest), "latest-results.json"))
+				if err != nil {
+					fail(404, "No completed scale measurement yet.")
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write(data)
+				return
+			case "/ai-usage":
+				if state == nil {
+					fail(503, "AI usage is unavailable.")
+					return
+				}
+				usage, err := state.usage(r.Context())
+				if err != nil {
+					fail(503, "Could not read AI usage.")
+					return
+				}
+				reply(200, usage)
+			case "/metrics":
+				reply(200, metricsSnapshot())
+			case "/shared":
+				http.ServeFileFS(w, r, web, "shared.html")
+			case "/share-email-settings":
+				config, err := publicShareMail()
+				if err != nil {
+					fail(400, err.Error())
+					return
+				}
+				reply(200, config)
+			case "/ai-settings":
+				settings, err := scopedAISettings(r.Context())
+				if err != nil {
+					fail(400, err.Error())
+					return
+				}
+				reply(200, settings)
+			case "/local-workspaces":
+				if state == nil {
+					fail(503, "Local workspaces are unavailable.")
+					return
+				}
+				directory, err := state.workspaceDirectory(r.Context())
+				if err != nil {
+					fail(500, "Could not load local workspaces.")
+					return
+				}
+				reply(200, directory)
+			case "/connectors":
+				reply(200, connectors)
+			case "/", "/app.js", "/reports.js", "/health.js", "/workspace.js", "/dashboard.js", "/financial.js", "/quality.js", "/business.js", "/sharing.js", "/runner.js", "/share-view.js", "/style.css", "/database-art.webp", "/schema-art.webp", "/database-logo.webp",
+				"/product-dashboard.webp", "/product-dashboard-light.webp", "/engine-sqlite.gif", "/engine-mysql.png", "/engine-postgresql.png", "/engine-mongodb.ico", "/engine-redis.png", "/engine-valkey.png",
+				"/vendor/echarts.min.js", "/vendor/tabulator.min.js", "/vendor/tabulator_midnight.min.css",
+				"/vendor/echarts.LICENSE", "/vendor/echarts.NOTICE", "/vendor/tabulator.LICENSE":
+				http.FileServer(http.FS(web)).ServeHTTP(w, r)
+			default:
+				fail(404, "Page not found.")
+			}
+			return
+		}
+		if r.Method != http.MethodPost || !origin(r.Header.Get("Origin")) || r.Header.Get("Content-Type") != "application/json" {
+			fail(403, "Request must come from the local app.")
+			return
+		}
+		body := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<20))
+		var result any
+		var err error
+		switch r.URL.Path {
+		case "/database-advisor":
+			var input advisorInput
+			if body.Decode(&input) != nil {
+				fail(400, "Invalid database advisor request.")
+				return
+			}
+			result, err = buildAdvisorPlan(r.Context(), input, generate)
+		case "/key-scan":
+			var input keyScanRequest
+			if state == nil || body.Decode(&input) != nil {
+				fail(400, "Invalid key browser request.")
+				return
+			}
+			result, err = state.scanKeyspace(r.Context(), input)
+		case "/local-workspaces":
+			var input localWorkspaceRequest
+			if state == nil || body.Decode(&input) != nil {
+				fail(400, "Invalid workspace request.")
+				return
+			}
+			result, err = state.createWorkspaceEntry(r.Context(), input)
+		case "/database-context":
+			var input contextRequest
+			if state == nil || body.Decode(&input) != nil {
+				fail(400, "Invalid database context request.")
+				return
+			}
+			err = state.updateContext(r.Context(), input)
+			result = record{"ok": true}
+		case "/database-runner":
+			var input runnerRequest
+			if body.Decode(&input) != nil {
+				fail(400, "Invalid database runner request.")
+				return
+			}
+			result, err = executeRunner(r.Context(), input)
+		case "/share-qr", "/share-email":
+			var input struct{ Link, To string }
+			if body.Decode(&input) != nil {
+				fail(400, "Invalid share request.")
+				return
+			}
+			if r.URL.Path == "/share-qr" {
+				result, err = shareQRCode(input.Link)
+			} else {
+				ctx, cancel := context.WithTimeout(r.Context(), 18*time.Second)
+				defer cancel()
+				err = sendShareMail(ctx, strings.TrimSpace(input.To), input.Link)
+				result = record{"sent": true}
+			}
+		case "/share-email-settings":
+			var config shareMailSettings
+			if body.Decode(&config) != nil {
+				fail(400, "Invalid email settings.")
+				return
+			}
+			result, err = saveShareMail(config)
+		case "/database-improvements":
+			var input struct {
+				Snapshot string `json:"snapshot_id"`
+				JobID    string `json:"job_id"`
+			}
+			if state == nil || body.Decode(&input) != nil {
+				fail(400, "Invalid database improvement request.")
+				return
+			}
+			entry, lookupErr := state.getJob(r.Context(), input.JobID)
+			if lookupErr != nil {
+				err = lookupErr
+				break
+			}
+			result, err = suggestDatabaseImprovements(r.Context(), input.Snapshot, entry, generate)
+		case "/financial-dashboard-draft":
+			var input struct {
+				Snapshot string `json:"snapshot_id"`
+				Goal     string
+			}
+			if state == nil || body.Decode(&input) != nil {
+				fail(400, "Invalid financial dashboard request.")
+				return
+			}
+			terms := state.relevantGlossary(r.Context(), input.Snapshot, input.Goal)
+			c, names, lookupErr := state.retrieveCatalog(r.Context(), input.Snapshot, glossarySearch(input.Goal, terms), "")
+			if lookupErr != nil {
+				err = lookupErr
+				break
+			}
+			draft, draftErr := draftFinancialDashboard(r.Context(), c, input.Goal, terms, generate)
+			draft.UsedObjects = names
+			result, err = draft, draftErr
+		case "/financial-dashboard-save":
+			var input struct {
+				Snapshot string `json:"snapshot_id"`
+				Draft    financialDraft
+			}
+			if state == nil || body.Decode(&input) != nil {
+				fail(400, "Invalid financial dashboard draft.")
+				return
+			}
+			result, err = state.saveFinancialDashboard(r.Context(), input.Snapshot, input.Draft)
+		case "/financial-dashboard-explain":
+			var input struct {
+				Reports       []reportData
+				IncludeLabels bool `json:"include_labels"`
+			}
+			body.UseNumber()
+			if body.Decode(&input) != nil {
+				fail(400, "Invalid financial dashboard data.")
+				return
+			}
+			result, err = explainFinancialDashboard(r.Context(), input.Reports, input.IncludeLabels, generate)
+		case "/dashboard-xlsx":
+			var input struct{ Reports []reportData }
+			body.UseNumber()
+			if body.Decode(&input) != nil {
+				fail(400, "Invalid dashboard export.")
+				return
+			}
+			workbook, err := dashboardWorkbook(input.Reports)
+			if err != nil {
+				fail(400, err.Error())
+				return
+			}
+			w.Header().Set("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+			w.Header().Set("Content-Disposition", `attachment; filename="database-dashboard.xlsx"`)
+			_, _ = workbook.WriteTo(w)
+			return
+		case "/workspace":
+			var input workspaceRequest
+			if state == nil || body.Decode(&input) != nil {
+				fail(400, "Invalid workspace item.")
+				return
+			}
+			result, err = state.saveWorkspaceItem(r.Context(), input)
+		case "/report-explain":
+			var input reportInput
+			if body.Decode(&input) != nil {
+				fail(400, "Invalid report configuration.")
+				return
+			}
+			ctx, cancel := context.WithTimeout(r.Context(), 6*time.Second)
+			defer cancel()
+			if err = bindReport(ctx, state, &input); err == nil {
+				result, err = explainReportPlan(ctx, input)
+			}
+		case "/health":
+			var input inspection
+			if body.Decode(&input) != nil {
+				fail(400, "Invalid health check request.")
+				return
+			}
+			sample, checkErr := checkHealth(r.Context(), input)
+			if state != nil && checkErr == nil && sample.Status != "fixture" {
+				sample, checkErr = state.recordHealth(r.Context(), scopedSourceIdentity(r.Context(), input), sample)
+			}
+			result, err = sample, checkErr
+		case "/health-monitor":
+			var input monitorRequest
+			if state == nil || body.Decode(&input) != nil {
+				fail(400, "Invalid monitoring request.")
+				return
+			}
+			err = state.setHealthMonitor(r.Context(), input)
+			result = record{"monitoring": input.Enabled}
+		case "/quality-check":
+			var input struct {
+				inspection
+				Snapshot string `json:"snapshot_id"`
+				Check    qualityCheck
+			}
+			if state == nil || body.Decode(&input) != nil {
+				fail(400, "Invalid quality check.")
+				return
+			}
+			ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+			defer cancel()
+			result, err = state.runQuality(ctx, input.inspection, input.Snapshot, input.Check)
+		case "/dashboard-drill":
+			var input drillRequest
+			if state == nil || body.Decode(&input) != nil {
+				fail(400, "Invalid dashboard drill-down.")
+				return
+			}
+			ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+			defer cancel()
+			result, err = state.drillReport(ctx, input)
+		case "/health-policy":
+			var input struct {
+				Snapshot string `json:"snapshot_id"`
+				HealthPolicy
+			}
+			if state == nil || body.Decode(&input) != nil {
+				fail(400, "Invalid health thresholds.")
+				return
+			}
+			result, err = state.setHealthPolicy(r.Context(), input.Snapshot, input.HealthPolicy)
+		case "/health-explain":
+			var input struct{ Samples []healthSample }
+			if body.Decode(&input) != nil {
+				fail(400, "Invalid health explanation request.")
+				return
+			}
+			result, err = explainHealth(r.Context(), input.Samples, generate)
+		case "/ai-usage":
+			if state == nil {
+				fail(503, "AI usage is unavailable.")
+				return
+			}
+			var input struct {
+				Limit *int `json:"daily_limit"`
+			}
+			if body.Decode(&input) != nil || input.Limit == nil {
+				fail(400, "Invalid AI request limit.")
+				return
+			}
+			result, err = state.saveUsageLimit(r.Context(), *input.Limit)
+		case "/analysis-jobs", "/export-jobs", "/cancel-job":
+			if state == nil {
+				fail(503, "Background jobs are unavailable.")
+				return
+			}
+			switch r.URL.Path {
+			case "/analysis-jobs":
+				var input struct {
+					Snapshot string `json:"snapshot_id"`
+				}
+				if body.Decode(&input) != nil {
+					fail(400, "Invalid analysis request.")
+					return
+				}
+				result, err = state.startAnalysis(r.Context(), input.Snapshot)
+			case "/export-jobs":
+				var input reportInput
+				if body.Decode(&input) != nil {
+					fail(400, "Invalid export configuration.")
+					return
+				}
+				if err = bindReport(r.Context(), state, &input); err == nil {
+					result, err = state.startExport(r.Context(), input)
+				}
+			case "/cancel-job":
+				var input struct{ ID string }
+				if body.Decode(&input) != nil {
+					fail(400, "Invalid job.")
+					return
+				}
+				result, err = state.cancelJob(r.Context(), input.ID)
+			}
+		case "/report-command":
+			var input reportInput
+			if body.Decode(&input) != nil {
+				fail(400, "Invalid report configuration.")
+				return
+			}
+			if err = bindReport(r.Context(), state, &input); err == nil {
+				result, err = previewReportCommand(input)
+			}
+		case "/report-draft":
+			var input reportDraftInput
+			if body.Decode(&input) != nil {
+				fail(400, "Invalid report description.")
+				return
+			}
+			if state != nil && input.Snapshot != "" {
+				var names []string
+				input.Glossary = state.relevantGlossary(r.Context(), input.Snapshot, input.Description)
+				input.Context, err = state.relevantContext(r.Context(), input.Snapshot, input.Description)
+				if err != nil {
+					break
+				}
+				input.Schema, names, err = state.retrieveCatalog(r.Context(), input.Snapshot, contextSearch(glossarySearch(input.Description, input.Glossary), input.Context), input.Table)
+				if err != nil {
+					break
+				}
+				if len(names) == 0 {
+					result = reportDraft{Clarification: "Which table, column, or metric should I use?", UsedObjects: names}
+					break
+				}
+				input.Demo = input.Schema.DemoID == "demo-mongodb"
+				draft, draftErr := draftConfigured(r.Context(), input)
+				draft.UsedObjects = names
+				result, err = draft, draftErr
+				break
+			}
+			result, err = draftConfigured(r.Context(), input)
+		case "/table-page":
+			var input tablePageRequest
+			if state == nil || body.Decode(&input) != nil {
+				fail(400, "Invalid table page request.")
+				return
+			}
+			ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+			defer cancel()
+			result, err = state.browseTablePage(ctx, input)
+		case "/report":
+			var input reportInput
+			if body.Decode(&input) != nil {
+				fail(400, "Invalid report configuration.")
+				return
+			}
+			ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+			defer cancel()
+			if err = bindReport(ctx, state, &input); err == nil {
+				result, err = buildReport(ctx, input)
+			}
+		case "/report-xlsx":
+			var input reportData
+			body.UseNumber()
+			if body.Decode(&input) != nil {
+				fail(400, "Invalid report data.")
+				return
+			}
+			workbook, exportErr := reportWorkbook(input)
+			if exportErr != nil {
+				fail(400, "Could not export the report workbook.")
+				return
+			}
+			w.Header().Set("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+			w.Header().Set("Content-Disposition", `attachment; filename="database-report.xlsx"`)
+			_, _ = workbook.WriteTo(w)
+			return
+		case "/analyze":
+			var input catalog
+			if body.Decode(&input) != nil {
+				fail(400, "Invalid catalog.")
+				return
+			}
+			streamAnalysis(w, r, input)
+			return
+		case "/inspect":
+			var input inspection
+			if body.Decode(&input) != nil {
+				fail(400, "Invalid request.")
+				return
+			}
+			ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+			defer cancel()
+			c, inspectErr := inspect(ctx, input)
+			if inspectErr == nil && state != nil {
+				c.SourceID = scopedSourceIdentity(r.Context(), input)
+				c.WorkspaceID = currentWorkspace(r.Context()).id
+				indexCtx, stopIndex := context.WithTimeout(r.Context(), 2*time.Minute)
+				defer stopIndex()
+				c, inspectErr = state.saveCatalog(indexCtx, c)
+			}
+			result, err = c, inspectErr
+		case "/ai-settings":
+			var input settingsInput
+			if body.Decode(&input) != nil {
+				fail(400, "Invalid request.")
+				return
+			}
+			result, err = saveScopedAISettings(r.Context(), input)
+		case "/chat":
+			var input chatInput
+			if body.Decode(&input) != nil {
+				fail(400, "Invalid request.")
+				return
+			}
+			input.omitRepeatedTurn()
+			if state != nil && input.Snapshot != "" {
+				if input.Mode == "" || input.Mode == "schema" {
+					fact, lookupErr := state.answerCatalogCount(r.Context(), input.Snapshot, input.Question)
+					if lookupErr != nil {
+						err = lookupErr
+						break
+					}
+					if fact != "" {
+						result = record{"answer": fact, "local": true}
+						break
+					}
+				}
+				var scoped catalog
+				var names []string
+				search := input.Question
+				for i := len(input.History) - 1; i >= 0; i-- {
+					if input.History[i].Role == "user" {
+						previous := []rune(input.History[i].Content)
+						search += " " + string(previous[:min(len(previous), 1000)])
+						break
+					}
+				}
+				input.Glossary = state.relevantGlossary(r.Context(), input.Snapshot, search)
+				input.Context, err = state.relevantContext(r.Context(), input.Snapshot, search)
+				if err != nil {
+					break
+				}
+				scoped, names, err = state.retrieveCatalog(r.Context(), input.Snapshot, contextSearch(glossarySearch(search, input.Glossary), input.Context), "")
+				if err != nil {
+					break
+				}
+				if len(names) == 0 {
+					result = record{"answer": "Which table, field, or business term should I look up?", "used_objects": names}
+					break
+				}
+				input.Schema, err = json.Marshal(scoped)
+				if err != nil {
+					break
+				}
+				answer, chatErr := complete(r.Context(), input)
+				if chatErr != nil {
+					err = chatErr
+					break
+				}
+				answer["used_objects"] = names
+				result = answer
+				break
+			}
+			result, err = complete(r.Context(), input)
+		default:
+			fail(404, "Endpoint not found.")
+			return
+		}
+		if err != nil {
+			fail(400, err.Error())
+			return
+		}
+		reply(200, result)
+	})
+}
+
+func main() {
+	if len(os.Args) > 1 && os.Args[1] == "scale-demo" {
+		if err := runScaleCLI(os.Args[2:]); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+	if path := os.Getenv("ANALYZER_SCALE_MANIFEST"); path != "" {
+		manifest, err := readScaleManifest(path)
+		if err != nil {
+			log.Fatal(err)
+		}
+		registerScaleFixtures(manifest)
+	}
+	port := os.Getenv("PORT")
+	if port == "" {
+		port = "8765"
+	}
+	address := "127.0.0.1:" + port
+	dir := os.Getenv("ANALYZER_STATE_DIR")
+	if dir == "" {
+		base, err := os.UserConfigDir()
+		if err != nil {
+			log.Fatal(err)
+		}
+		dir = filepath.Join(base, "GFG Database Analyzer")
+	}
+	state, err := openAppState(dir)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer state.db.Close()
+	reserveCloudCall = state.reserveRequest
+	if err := state.startWorkers(context.Background()); err != nil {
+		log.Fatal(err)
+	}
+	server := &http.Server{Addr: address, Handler: handler(port, state), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 20 * time.Second, IdleTimeout: 60 * time.Second}
+	fmt.Println("Database Analyzer is available at http://" + address)
+	log.Fatal(server.ListenAndServe())
+}

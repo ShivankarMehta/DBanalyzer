@@ -1,0 +1,1399 @@
+const get = (id) => document.getElementById(id);
+const connection = get("connection");
+const question = get("question");
+const aiSettings = get("ai-settings");
+const engine = connection.elements.engine;
+let schema;
+const activeLocalWorkspace = sessionStorage.getItem("analyzer-active-workspace") || "";
+
+function workspaceHeaders() {
+  return activeLocalWorkspace ? { "X-Analyzer-Workspace": activeLocalWorkspace } : {};
+}
+
+function workspaceStorageKey(key) {
+  return activeLocalWorkspace ? key + ":" + activeLocalWorkspace : key;
+}
+const chatThreads = new Map();
+let chatMode = "schema";
+let savedAi;
+let connectors = [];
+let analysisJob;
+let analysisReport = "";
+
+const compactWorkspace = matchMedia("(max-width: 820px)");
+const tabList = get("workspace-tabs");
+const workspaceTabs = [...tabList.querySelectorAll('[role="tab"]')];
+const mobileMenu = get("mobile-menu");
+const mobileMenuToggle = get("mobile-menu-toggle");
+const workspaceNav = get("workspace-nav");
+const workspaceNavHome = workspaceNav.parentNode;
+const workspaceBrand = get("workspace-brand");
+
+function placeWorkspaceNavigation() {
+  if (compactWorkspace.matches) {
+    mobileMenuToggle.after(workspaceBrand);
+    get("mobile-menu-content").append(workspaceNav);
+  } else {
+    if (mobileMenu.open) mobileMenu.close();
+    workspaceNavHome.append(workspaceBrand, workspaceNav);
+  }
+}
+
+placeWorkspaceNavigation();
+compactWorkspace.addEventListener("change", placeWorkspaceNavigation);
+
+mobileMenuToggle.addEventListener("click", () => {
+  if (mobileMenu.open) return;
+  mobileMenu.showModal();
+  mobileMenuToggle.setAttribute("aria-expanded", "true");
+  workspaceTabs.find((tab) => tab.getAttribute("aria-selected") === "true")?.focus();
+});
+
+mobileMenu.addEventListener("close", () => mobileMenuToggle.setAttribute("aria-expanded", "false"));
+mobileMenu.addEventListener("click", (event) => {
+  if (event.target === mobileMenu) mobileMenu.close();
+});
+
+const themeToggle = get("theme-toggle");
+function applyWorkspaceTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  themeToggle.textContent = theme === "light" ? "Dark mode" : "Light mode";
+  const art = get("home-hero-art");
+  const artwork = theme === "light" ? "/product-dashboard-light.webp" : "/product-dashboard.webp";
+  if (art.getAttribute("src") !== artwork) art.setAttribute("src", artwork);
+}
+applyWorkspaceTheme(localStorage.getItem("analyzer-theme-preference") === "dark" ? "dark" : "light");
+themeToggle.addEventListener("click", () => {
+  const theme = document.documentElement.dataset.theme === "light" ? "dark" : "light";
+  applyWorkspaceTheme(theme);
+  localStorage.setItem("analyzer-theme-preference", theme);
+  refreshDashboardChartThemes();
+  document.querySelectorAll("canvas").forEach(refreshCanvasChart);
+});
+
+const commandPalette = get("command-palette");
+const commandSearch = get("command-search");
+function renderCommands() {
+  const query = commandSearch.value.trim().toLowerCase();
+  const commands = workspaceTabs.filter((tab) => tab.textContent.toLowerCase().includes(query));
+  const results = get("command-results");
+  results.replaceChildren(...commands.map((tab) => {
+    const button = node("button", tab.textContent);
+    button.type = "button";
+    button.addEventListener("click", () => {
+      commandPalette.close();
+      selectWorkspaceTab(tab);
+      (compactWorkspace.matches ? mobileMenuToggle : tab).focus();
+    });
+    return button;
+  }));
+  if (!commands.length) results.append(node("p", "No matching sections."));
+}
+function openCommands() {
+  if (commandPalette.open) return;
+  commandSearch.value = "";
+  renderCommands();
+  commandPalette.showModal();
+  commandSearch.focus();
+}
+get("open-command-palette").addEventListener("click", openCommands);
+commandSearch.addEventListener("input", renderCommands);
+commandSearch.addEventListener("keydown", (event) => {
+  const first = get("command-results").querySelector("button");
+  if (!first) return;
+  if (event.key === "Enter") {
+    event.preventDefault();
+    first.click();
+  } else if (event.key === "ArrowDown") {
+    event.preventDefault();
+    first.focus();
+  }
+});
+document.addEventListener("keydown", (event) => {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+    event.preventDefault();
+    openCommands();
+  }
+});
+
+function selectWorkspaceTab(selected) {
+  const location = get("console-section");
+  location.textContent = selected.textContent.trim();
+  if (selected.dataset.tool) location.dataset.tool = selected.dataset.tool;
+  else delete location.dataset.tool;
+  for (const tab of workspaceTabs) {
+    const active = tab === selected;
+    tab.setAttribute("aria-selected", String(active));
+    tab.tabIndex = active ? 0 : -1;
+    get(tab.getAttribute("aria-controls")).hidden = !active;
+  }
+  if (compactWorkspace.matches) {
+    if (mobileMenu.open) mobileMenu.close();
+    window.scrollTo(0, 0);
+  }
+  if (selected.id === "tab-settings") {
+    loadAIUsage();
+    loadDatabaseContext();
+  }
+  if (selected.id === "tab-local-workspaces") loadLocalWorkspaces();
+  if (selected.id === "tab-sharing") loadShareEmailSettings();
+  if (selected.id === "tab-scale") loadScaleResults();
+}
+
+document.addEventListener("click", event => {
+    const shortcut = event.target.closest?.("[data-workspace-target]");
+    if (!shortcut) return;
+    const tab = get(shortcut.dataset.workspaceTarget);
+    selectWorkspaceTab(tab);
+    if (shortcut.dataset.connectorChoice && connectors.some(item => item.id === shortcut.dataset.connectorChoice)) {
+      engine.value = shortcut.dataset.connectorChoice;
+      updateEngine();
+    }
+    const panel = get(tab.getAttribute("aria-controls"));
+    const destination = shortcut.dataset.workspaceFocus && get(shortcut.dataset.workspaceFocus);
+    if (destination) {
+      destination.scrollIntoView({ block: "start" });
+      destination.focus({ preventScroll: true });
+      return;
+    }
+    window.scrollTo(0, 0);
+    panel.tabIndex = -1;
+    panel.focus({ preventScroll: true });
+});
+
+get("workspace-tabs").addEventListener("click", (event) => {
+  if (workspaceTabs.includes(event.target)) selectWorkspaceTab(event.target);
+});
+
+get("workspace-tabs").addEventListener("keydown", (event) => {
+  const index = workspaceTabs.indexOf(event.target);
+  if (index < 0) return;
+  let next;
+  switch (event.key) {
+    case "ArrowDown": next = (index + 1) % workspaceTabs.length; break;
+    case "ArrowUp": next = (index + workspaceTabs.length - 1) % workspaceTabs.length; break;
+    case "Home": next = 0; break;
+    case "End": next = workspaceTabs.length - 1; break;
+    default: return;
+  }
+  event.preventDefault();
+  if (!mobileMenu.open) selectWorkspaceTab(workspaceTabs[next]);
+  workspaceTabs[next].focus();
+});
+
+function node(tag, text, className) {
+  const element = document.createElement(tag);
+  if (text !== undefined) element.textContent = text;
+  if (className) element.className = className;
+  return element;
+}
+
+async function post(path, payload) {
+  const response = await fetch(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...(path === "/local-workspaces" ? {} : workspaceHeaders()) },
+    body: JSON.stringify(payload),
+  });
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error);
+  return result;
+}
+
+async function getJSON(path) {
+  const response = await fetch(path, { headers: path === "/local-workspaces" ? {} : workspaceHeaders() });
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error);
+  return result;
+}
+
+async function loadScaleResults() {
+  const summary = get("scale-summary");
+  const report = get("scale-results");
+  const chart = get("scale-chart");
+  summary.textContent = "Loading benchmark results…";
+  try {
+    const data = await getJSON("/scale-results");
+    const number = new Intl.NumberFormat();
+    const ms = (value) => `${number.format(Math.round(value))} ms`;
+    const table = node("table");
+    const headings = table.createTHead().insertRow();
+    for (const label of ["Engine", "Rows verified", "Schema objects", "Inspect", "Index", "Lookup p95", "Report p50", "Report p95", "Excel export"]) {
+      headings.append(node("th", label));
+    }
+    const body = table.createTBody();
+    for (const item of data.engines) {
+      const row = body.insertRow();
+      for (const value of [item.engine, number.format(item.verified_rows), number.format(item.catalog_objects),
+        ms(item.inspect_ms), ms(item.index_ms), ms(item.retrieval_p95_ms), ms(item.report_p50_ms),
+        ms(item.report_p95_ms), `${number.format(item.export_rows)} rows · ${ms(item.export_ms)}`]) {
+        row.insertCell().textContent = value;
+      }
+    }
+    report.replaceChildren(table);
+    const rows = data.engines.filter(item => Number.isFinite(item.report_p95_ms))
+      .map(item => [item.engine, item.report_p95_ms]);
+    chart.replaceChildren();
+    if (rows.length) chart.append(benchmarkLatencyFigure("Measured report latency (p95, ms)", rows));
+    get("download-scale-results").hidden = false;
+    summary.textContent = `${data.workers} concurrent report users, ${data.rounds} reports per user. ` +
+      `Measured ${new Date(data.measured_at).toLocaleString()}.`;
+  } catch (error) {
+    summary.textContent = error.message;
+    report.replaceChildren();
+    // Snapshot of the local scale demo measured on 24 Nov 2026.
+    chart.replaceChildren(
+      node("p", "Recorded benchmark example · Synthetic data · 5 concurrent users, 2 reports each", "demo-preview-source"),
+      benchmarkLatencyFigure("Example report latency (p95, ms)", [
+        ["SQLite", 2423.67], ["MySQL", 10828.95], ["PostgreSQL", 148.42], ["MongoDB", 1692.82],
+      ]),
+    );
+    get("download-scale-results").hidden = true;
+  }
+}
+
+function benchmarkLatencyFigure(label, rows) {
+  return demoChartFigure({
+    label,
+    chart: "column",
+    chart_rows: rows.length,
+    total_categories: rows.length,
+    rows,
+  });
+}
+
+async function watchJob(initial, onStatus) {
+  let job = initial;
+  for (;;) {
+    if (!onStatus(job)) return;
+    if (!["queued", "running"].includes(job.status)) return;
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    job = await getJSON(`/jobs/${encodeURIComponent(job.id)}`);
+  }
+}
+
+function updateAiFields() {
+  const provider = aiSettings.elements.provider.value;
+  const cloud = !savedAi?.local_only && provider !== "ollama";
+  const secret = aiSettings.elements.api_key;
+  const hasKey = savedAi?.saved_keys.includes(provider);
+  get("api-key-field").hidden = secret.disabled = !cloud;
+  get("provider-disclosure").hidden = !cloud && (!savedAi || savedAi.provider === "ollama");
+  secret.required = cloud && !hasKey;
+  secret.placeholder = hasKey ? "Key saved. Enter a new key to replace it." : "Enter your API key";
+}
+
+function renderAiSettings(settings) {
+  savedAi = settings;
+  aiSettings.elements.provider.value = settings.provider;
+  aiSettings.elements.model.value = settings.model;
+  const managed = settings.local_only && !settings.workspace;
+  aiSettings.elements.provider.disabled = aiSettings.elements.model.disabled = Boolean(managed);
+  for (const option of aiSettings.elements.provider.options) {
+    option.disabled = Boolean(settings.local_only && option.value !== "ollama");
+  }
+  aiSettings.querySelector("button").hidden = Boolean(managed);
+  aiSettings.querySelector("button").disabled = !settings.can_save;
+  get("ai-usage").hidden = Boolean(settings.local_only);
+  const providerName = aiSettings.elements.provider.selectedOptions[0].textContent;
+  get("ai-status").textContent = settings.local_only
+    ? `Local only · ${settings.model}. Requests go to Ollama on this computer.`
+    : !settings.can_save ? "Enable your OS credential store to save settings."
+    : settings.model ? `Active: ${providerName} · ${settings.model}` : "Choose a provider and model to enable chat.";
+  updateAiFields();
+}
+
+async function loadAiSettings() {
+  try {
+    renderAiSettings(await getJSON("/ai-settings"));
+  } catch (error) {
+    get("ai-status").textContent = error.message;
+  }
+}
+
+function showAIUsage(usage) {
+  const form = get("ai-usage");
+  form.elements.daily_limit.value = usage.daily_limit;
+  form.querySelector("button").disabled = false;
+  const budget = usage.daily_limit === 0 ? "unlimited" : `${usage.daily_limit} allowed`;
+  get("ai-usage-count").textContent = `${usage.calls} cloud requests today (${budget}). ` +
+    `Since startup: ${usage.cache_hits} cached answers, ${usage.local_answers} local answers, ` +
+    `${usage.analysis_reuses} saved analysis results or steps reused.`;
+}
+
+async function loadAIUsage() {
+  try {
+    showAIUsage(await getJSON("/ai-usage"));
+    get("ai-usage-status").textContent = "";
+  } catch (error) {
+    get("ai-usage-status").textContent = error.message;
+  }
+}
+
+get("ai-usage").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const button = form.querySelector("button");
+  button.disabled = true;
+  try {
+    showAIUsage(await post("/ai-usage", { daily_limit: form.elements.daily_limit.valueAsNumber }));
+    get("ai-usage-status").textContent = "Daily request limit saved.";
+  } catch (error) {
+    get("ai-usage-status").textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+});
+
+aiSettings.elements.provider.addEventListener("change", () => {
+  aiSettings.elements.api_key.value = "";
+  aiSettings.elements.model.value = aiSettings.elements.provider.value === savedAi?.provider
+    ? savedAi.model : "";
+  updateAiFields();
+});
+
+aiSettings.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const button = aiSettings.querySelector("button");
+  const entries = Object.fromEntries(new FormData(aiSettings));
+  button.disabled = true;
+  aiSettings.elements.provider.disabled = aiSettings.elements.model.disabled = true;
+  get("ai-status").textContent = "Saving AI settings…";
+  try {
+    const settings = await post("/ai-settings", entries);
+    if (settings.provider !== savedAi?.provider) {
+      resetChatThreads();
+    }
+    aiSettings.elements.api_key.value = "";
+    renderAiSettings(settings);
+    get("ai-status").prepend("Saved. ");
+  } catch (error) {
+    get("ai-status").textContent = error.message;
+  } finally {
+    aiSettings.elements.provider.disabled = aiSettings.elements.model.disabled = false;
+    button.disabled = false;
+  }
+});
+
+function updateEngine() {
+  const connector = connectors.find((item) => item.id === engine.value);
+  renderConnectorFields(get("connection-fields"), connector);
+  const scope = get("connection-capability");
+  scope.textContent = connector?.mode === "metadata"
+    ? "Read-only metadata inspection. Open Explore tables to see available objects."
+    : connector?.mode === "compatible"
+      ? "Uses the " + (connector.driver === "mysql" ? "MySQL" : "PostgreSQL") + " driver. Use schema inspection and read-only queries where supported."
+      : "";
+  scope.hidden = !scope.textContent;
+}
+
+function sourceForConnector(target) {
+  const connector = connectors.find(item => item.id === target.engine);
+  return connector?.driver ? { ...target, engine: connector.driver, connector_id: connector.id } : target;
+}
+
+function renderConnectorFields(fields, connector, values = {}, runner = false) {
+  fields.replaceChildren();
+  for (const field of connector?.fields ?? []) {
+    const input = node("input");
+    input.name = field.name;
+    input.type = field.type ?? "text";
+    input.required = Boolean(field.required);
+    if (input.type === "checkbox") input.checked = values[field.name] ?? (field.default === "on");
+    else input.value = values[field.name] ?? field.default ?? "";
+    if (input.type === "number") {
+      input.min = "1";
+      input.max = "65535";
+    }
+    if (input.type === "password") input.autocomplete = "off";
+    const label = node("label", undefined, input.type === "checkbox" ? "check" : "");
+    const title = runner && field.name === "user" ? "Database user" : field.label;
+    if (input.type === "checkbox") label.append(input, title);
+    else label.append(title, input);
+    fields.append(label);
+  }
+}
+
+function connectorGroups(items) {
+  const groups = new Map();
+  for (const connector of items) {
+    const category = connector.id.startsWith("scale-") ? "Large scale fixtures" :
+      connector.demo ? "Built-in examples" : connector.category || "Other databases";
+    if (!groups.has(category)) groups.set(category, []);
+    groups.get(category).push(connector);
+  }
+  const order = ["Built-in examples", "Large scale fixtures", "Relational (SQL)", "Document / NoSQL", "Key-value",
+    "Wide-column", "Search / analytics", "Graph", "Time-series", "Vector", "Other databases"];
+  return [...groups].sort(([a], [b]) => {
+    const position = name => order.includes(name) ? order.indexOf(name) : order.length;
+    return position(a) - position(b) || a.localeCompare(b);
+  });
+}
+
+function connectorModeLabel(connector) {
+  if (connector.mode === "compatible") return "SQL preset";
+  if (connector.mode === "metadata") return "Metadata";
+  return "";
+}
+
+function populateConnectorSelect(select) {
+  select.replaceChildren(...connectorGroups(connectors).map(([label, items]) => {
+    const group = node("optgroup");
+    group.label = label;
+    for (const connector of items) {
+      const mode = connectorModeLabel(connector);
+      const option = node("option", mode ? connector.label + " · " + mode : connector.label);
+      option.value = connector.id;
+      group.append(option);
+    }
+    return group;
+  }));
+}
+
+function renderConnectorDirectory() {
+  const catalog = connectors.filter(connector => connector.mode);
+  get("connector-directory").replaceChildren(...connectorGroups(catalog).map(([category, items]) => {
+    const card = node("div");
+    const list = node("ul");
+    for (const connector of items) {
+      const row = node("li");
+      const button = node("button", connector.label);
+      button.type = "button";
+      button.dataset.workspaceTarget = "tab-connection";
+      button.dataset.connectorChoice = connector.id;
+      button.append(node("small", connectorModeLabel(connector)));
+      row.append(button);
+      list.append(row);
+    }
+    card.append(node("h4", category), list);
+    return card;
+  }));
+}
+
+async function loadConnectors() {
+  try {
+    const response = await fetch("/connectors");
+    if (!response.ok) throw new Error("Could not load database connectors.");
+    connectors = await response.json();
+    populateConnectorSelect(engine);
+    renderConnectorDirectory();
+    document.dispatchEvent(new Event("database-connectors-ready"));
+    engine.disabled = false;
+    updateEngine();
+    const snapshot = localStorage.getItem(workspaceStorageKey("analyzer-snapshot"));
+    if (snapshot) {
+      try {
+        const previous = await getJSON(`/catalogs/${encodeURIComponent(snapshot)}`);
+        const demoAvailable = connectors.some((item) => item.id === previous.demo_id);
+        const source = demoAvailable ? { engine: previous.demo_id, config: {} } : null;
+        engine.value = demoAvailable ? previous.demo_id : previous.connector_id ?? previous.engine;
+        updateEngine();
+        if (source && !previous.source_id) {
+          await loadSchema(source);
+          return;
+        }
+        applySchema(previous, source);
+        connection.querySelector("button").disabled = false;
+        return;
+      } catch {
+        localStorage.removeItem(workspaceStorageKey("analyzer-snapshot"));
+      }
+    }
+    const first = connectors[0];
+    if (first?.id === "demo") await loadSchema({ engine: first.id, config: {} });
+    else connection.querySelector("button").disabled = false;
+  } catch (error) {
+    get("connection-status").textContent = error.message;
+  }
+}
+
+const tablePageForm = get("table-page-form");
+let tableBrowseRequest;
+let tableBrowsePage = 1;
+let tableBrowseRun = 0;
+
+function openTableBrowser(table) {
+  tableBrowseRequest = { ...reportSource, snapshot_id: schema.snapshot_id, table };
+  get("table-browser-title").textContent = table + " · rows";
+  setTablePagingEnabled(true);
+  showTablePage(1);
+}
+
+async function showTablePage(page) {
+  if (!tableBrowseRequest) return;
+  const run = ++tableBrowseRun;
+  const size = Number(tablePageForm.elements.size.value);
+  const offset = (page - 1) * size;
+  const previous = get("table-page-previous");
+  const next = get("table-page-next");
+  const status = get("table-browser-status");
+  const output = get("table-browser-rows");
+  previous.disabled = next.disabled = true;
+  output.replaceChildren();
+  tablePageForm.elements.page.value = String(page);
+  status.textContent = "Loading page " + page + "…";
+  try {
+    const result = await post("/table-page", { ...tableBrowseRequest, offset, size });
+    if (run !== tableBrowseRun) return;
+    tableBrowsePage = page;
+    if (result.rows.length) output.append(reportResultTable(result));
+    const range = result.rows.length ? "Rows " + (offset + 1) + "–" + (offset + result.rows.length) : "No rows on this page";
+    status.textContent = range + " · Page " + page + (result.column_limit ? " · First 24 supported columns" : "");
+    next.disabled = !result.more || offset + size > 1000000;
+  } catch (error) {
+    if (run === tableBrowseRun) {
+      tableBrowsePage = page;
+      status.textContent = error.message;
+    }
+  } finally {
+    if (run === tableBrowseRun) previous.disabled = page <= 1;
+  }
+}
+
+tablePageForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  showTablePage(tablePageForm.elements.page.valueAsNumber);
+});
+tablePageForm.elements.size.addEventListener("change", () => showTablePage(1));
+get("table-page-previous").addEventListener("click", () => showTablePage(tableBrowsePage - 1));
+get("table-page-next").addEventListener("click", () => showTablePage(tableBrowsePage + 1));
+function setTablePagingEnabled(enabled) {
+  tablePageForm.elements.size.disabled = tablePageForm.elements.page.disabled =
+    tablePageForm.querySelector('button[type="submit"]').disabled = get("refresh-table-rows").disabled = !enabled;
+}
+
+function resetTableRows(message = "Select a table to see its rows.") {
+  clearKeyBrowser();
+  get("table-browser").hidden = false;
+  tableBrowseRequest = undefined;
+  tableBrowseRun++;
+  tableBrowsePage = 1;
+  tablePageForm.elements.page.value = "1";
+  get("table-browser-title").textContent = "Table rows";
+  get("table-browser-rows").replaceChildren();
+  get("table-browser-status").textContent = message;
+  setTablePagingEnabled(false);
+  get("table-page-next").disabled = get("table-page-previous").disabled = true;
+  const build = get("build-table-report");
+  build.disabled = true;
+  build.onclick = null;
+  get("object-action-status").textContent = "";
+}
+
+get("refresh-table-rows").addEventListener("click", () => showTablePage(tableBrowsePage));
+
+function showObject(object) {
+  resetTableRows();
+  get("object-title").textContent = object.name;
+  const details = get("object-details");
+  details.replaceChildren();
+  if (connectors.some(connector => connector.id === schema.engine && connector.mode === "metadata")) {
+    get("table-browser").hidden = true;
+    details.append(node("p", object.description || "Object type: " + object.kind));
+    return;
+  }
+  if (object.kind === "keyspace") {
+    get("table-browser").hidden = true;
+    get("key-browser").hidden = false;
+    details.append(node("p", "Browse key names, types, and expiration metadata. A scan can return duplicate keys if the keyspace changes."));
+    keyScanForm.elements.pattern.disabled = keyScanForm.querySelector("button").disabled = !reportSource;
+    if (reportSource) scanKeys();
+    else get("key-scan-status").textContent = "Reconnect to scan keys.";
+    return;
+  }
+  const columns = reportFields(object).slice(0, 8).map((field) => field.name);
+  if (columns.length && reportSource) {
+    openTableBrowser(object.name);
+    const browse = get("build-table-report");
+    browse.disabled = false;
+    const run = async () => {
+      browse.disabled = true;
+      try {
+        await applyReportPlan({ table: object.name, operation: "detail", chart: "table", columns });
+        if (browse.onclick !== run) return;
+        selectWorkspaceTab(get("tab-reports"));
+        get("saved-report-select").value = get("saved-report-name").value = "";
+        get("report-status").textContent = "Choose columns or add filters, then review the report.";
+        get("report-builder").querySelector('button[type="submit"]').focus();
+      } catch (error) {
+        if (browse.onclick === run) get("object-action-status").textContent = error.message;
+      } finally {
+        if (browse.onclick === run) browse.disabled = false;
+      }
+    };
+    browse.onclick = run;
+  } else {
+    get("table-browser-status").textContent = reportSource
+      ? "This object has no supported fields to display."
+      : "Reconnect the database to see rows.";
+  }
+  if (schema.engine === "mongodb") {
+    details.append(node("p", object.sample_count == null
+      ? "Document sampling was skipped."
+      : `Field types observed in ${object.sample_count} sampled documents.`));
+  }
+  const table = node("table");
+  const header = table.createTHead().insertRow();
+  for (const title of ["Field", "Type", "Constraints", "Default"]) {
+    header.append(node("th", title));
+  }
+  const body = table.createTBody();
+  for (const field of object.fields) {
+    const row = body.insertRow();
+    const constraints = [
+      field.primary_key_position || field.column_key === "PRI" ? "Primary key" : "",
+      field.not_null || field.nullable === "NO" ? "NOT NULL" : "",
+      field.extra,
+      field.source === "sample" ? "Sampled" : "",
+      field.source === "validator" ? (field.required ? "Validator requires field" : "Validator") : "",
+      field.observed_type ? `Observed type: ${field.observed_type}` : "",
+    ].filter(Boolean).join(", ");
+    for (const value of [field.name, field.type, constraints, field.default_value]) {
+      row.insertCell().textContent = value ?? "—";
+    }
+  }
+  const tableWrap = node("div", undefined, "table-wrap");
+  tableWrap.append(table);
+  const columnsPanel = node("div", undefined, "inspector-columns");
+  columnsPanel.append(node("h3", "Columns"), tableWrap);
+  details.append(columnsPanel);
+  if (schema.engine !== "mongodb" && object.kind.includes("table")) addRelationshipExplorer(details, object);
+  const groups = [["Indexes", object.indexes]];
+  if (schema.engine !== "mongodb") groups.unshift(["Foreign keys", object.references]);
+  if (object.constraints) groups.push(["Constraints", object.constraints]);
+  if (object.validator) groups.push(["Collection validator", [object.validator]]);
+  for (const [title, entries] of groups) {
+    const group = node("div", undefined, "feature-block");
+    group.append(node("h3", `${title} (${entries.length})`));
+    group.append(node("pre", JSON.stringify(entries, null, 2)));
+    details.append(group);
+  }
+}
+
+const schemaPageSize = 50;
+let schemaPage = 0;
+let matchingSchemaObjects = [];
+
+function updateSchemaSearch() {
+  schemaPage = 0;
+  matchingSchemaObjects = visibleObjects();
+  renderTree();
+}
+
+function visibleObjects() {
+  const filter = get("search").value.trim().toLowerCase();
+  if (!filter) return schema.objects;
+  return schema.objects.filter((object) =>
+    object.name.toLowerCase().includes(filter) ||
+    object.fields.some((field) => field.name.toLowerCase().includes(filter)));
+}
+
+function renderTree() {
+  const tree = get("tree");
+  tree.replaceChildren();
+  const start = schemaPage * schemaPageSize;
+  const objects = matchingSchemaObjects.slice(start, start + schemaPageSize);
+  const total = matchingSchemaObjects.length;
+  get("schema-previous").disabled = schemaPage === 0;
+  get("schema-next").disabled = start + objects.length >= total;
+  get("schema-page-status").textContent = total ? (start + 1) + "–" + (start + objects.length) + " of " + total : "0 objects";
+  tree.scrollTop = 0;
+  const namespace = objects[0]?.namespace;
+  if (namespace) tree.append(node("p", namespace));
+  for (const object of objects) {
+    const branch = node("div", undefined, "schema-object-row");
+    const label = node("span", object.name, "schema-object-label");
+    label.append(node("small", object.kind));
+    branch.append(label);
+    const inspect = node("button", "View details", "tree-link");
+    inspect.addEventListener("click", () => showObject(object));
+    branch.append(inspect);
+    tree.append(branch);
+  }
+  if (!objects.length) tree.append(node("p", "No matching schema objects."));
+}
+
+async function loadSchema(config) {
+  config = sourceForConnector(config);
+  const button = connection.querySelector("button");
+  button.disabled = get("try-sample").disabled = true;
+  get("connection-status").textContent = "Reading schema…";
+  try {
+    applySchema(await post("/inspect", config), config);
+  } catch (error) {
+    get("connection-status").textContent = error.message;
+  } finally {
+    button.disabled = get("try-sample").disabled = false;
+  }
+}
+
+get("try-sample").addEventListener("click", () => {
+  if (connection.querySelector('button[type="submit"]').disabled) return;
+  engine.value = "demo";
+  updateEngine();
+  loadSchema({ engine: "demo", config: {} });
+});
+
+get("browse-schema").addEventListener("click", () => selectWorkspaceTab(get("tab-schema")));
+
+function renderCatalogPreview(catalog) {
+  const format = new Intl.NumberFormat();
+  get("catalog-engine").textContent = catalog.engine;
+  get("catalog-object-count").textContent = format.format(catalog.objects.length);
+  get("catalog-field-count").textContent = format.format(catalog.objects.reduce((total, object) => total + object.fields.length, 0));
+  const entries = catalog.objects.slice(0, 4).map((object) => {
+    const entry = node("button", undefined, "catalog-object");
+    entry.type = "button";
+    entry.append(node("code", object.name), node("span", object.kind));
+    entry.addEventListener("click", () => {
+      selectWorkspaceTab(get("tab-schema"));
+      showObject(object);
+    });
+    return entry;
+  });
+  get("catalog-preview-objects").replaceChildren(...entries);
+  get("catalog-preview").hidden = false;
+}
+
+function applySchema(catalog, source) {
+  resetTableRows();
+  schema = catalog;
+  if (!get("panel-settings").hidden) loadDatabaseContext();
+  if (schema.snapshot_id) localStorage.setItem(workspaceStorageKey("analyzer-snapshot"), schema.snapshot_id);
+  setReportSource(schema, source);
+  document.dispatchEvent(new Event("database-schema-ready"));
+  setWorkspaceSource(schema);
+  setHealthSource(source, schema);
+  get("demo-description").textContent = schema.demo?.description ?? "";
+  get("demo-description").hidden = !schema.demo;
+  analysisJob = undefined;
+  analysisReport = "";
+  resetImprovements();
+  get("analysis-report").hidden = true;
+  get("analysis-report").textContent = "";
+  get("analysis-status").textContent = "";
+  get("cancel-analysis").hidden = true;
+  get("analyze").disabled = schema.objects.length === 0;
+  resetChatThreads();
+  get("source").dataset.state = source ? "connected" : "snapshot";
+  get("source").textContent = schema.demo?.label ?? `${schema.database} · ${schema.engine}`;
+  get("home-connection").dataset.state = get("source").dataset.state;
+  get("home-source").textContent = get("source").textContent;
+  get("home-object-count").textContent = `${new Intl.NumberFormat().format(schema.objects.length)} ${schema.objects.length === 1 ? "object" : "objects"}`;
+  get("home-schema-summary").hidden = false;
+  updateChatMode();
+  get("search").value = "";
+  get("search").disabled = get("export").disabled = get("prompt").disabled =
+    question.querySelector("button").disabled = false;
+  get("object-title").textContent = "Schema details";
+  get("object-details").replaceChildren(node("p", "Select a schema object to inspect its fields and indexes."));
+  updateSchemaSearch();
+  renderCatalogPreview(catalog);
+  const keyspace = schema.objects.find(object => object.kind === "keyspace");
+  if (keyspace) showObject(keyspace);
+  get("connection-status").textContent = source
+    ? `Loaded ${schema.objects.length} schema objects.`
+    : `Restored ${schema.objects.length} schema objects. Reconnect to run data reports.`;
+  restoreAnalysis(schema.snapshot_id);
+}
+
+connection.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const config = Object.fromEntries(new FormData(connection));
+  for (const checkbox of get("connection-fields").querySelectorAll('input[type="checkbox"]')) {
+    config[checkbox.name] = checkbox.checked;
+  }
+  delete config.engine;
+  for (const secret of connection.querySelectorAll('input[type="password"]')) secret.value = "";
+  loadSchema({ engine: engine.value, config });
+});
+engine.addEventListener("change", updateEngine);
+get("search").addEventListener("input", updateSchemaSearch);
+get("schema-previous").addEventListener("click", () => { schemaPage--; renderTree(); });
+get("schema-next").addEventListener("click", () => { schemaPage++; renderTree(); });
+const chatSections = [
+  { id: "schema", label: "Schema Explorer", description: "Understand fields, keys, constraints, and data types.",
+    starters: (table) => [`What fields are available in ${table}?`, `Explain the keys and constraints on ${table}.`] },
+  { id: "relationships", label: "Relationships", description: "Trace declared relationships and understand join keys and cardinality.",
+    starters: (table) => [`What connects to ${table}?`, `Which joins can multiply rows from ${table}?`] },
+  { id: "query", label: "Query Drafting", description: "Draft a read-only SQL or MongoDB command for review.",
+    starters: (table) => [`Draft a detail report showing useful fields from ${table}.`, `Draft a grouped count report for ${table}.`] },
+  { id: "performance", label: "Performance", description: "Review the visible indexes and identify what to check in a query plan.",
+    starters: (table) => [`What indexes are declared on ${table}?`, `What should I check in the query plan for ${table}?`] },
+  { id: "quality", label: "Data Quality", description: "Design checks for missing values, duplicates, and unexpected data.",
+    starters: (table) => [`Suggest data quality checks for ${table}.`, `Which fields could help check for duplicates in ${table}?`] },
+  { id: "documentation", label: "Documentation", description: "Turn schema metadata into readable table and field descriptions.",
+    starters: (table) => [`Write a short data dictionary for ${table}.`, `Summarize the purpose and fields of ${table}.`] },
+  { id: "metrics", label: "Business Metrics", description: "Explore approved definitions and identify the fields and grain behind a metric.",
+    starters: (table) => [`What is the likely reporting grain of ${table}?`, `What would I need to define a count metric for ${table}?`] },
+];
+
+function currentChatThread() {
+  if (!chatThreads.has(chatMode)) chatThreads.set(chatMode, { messages: [], draft: "", status: "", pending: false });
+  return chatThreads.get(chatMode);
+}
+
+function resetChatThreads() {
+  chatThreads.clear();
+  updateChatMode();
+}
+
+function renderChatThread() {
+  const thread = currentChatThread();
+  const prompt = get("prompt");
+  prompt.value = thread.draft;
+  prompt.disabled = question.querySelector("button").disabled = !schema || thread.pending;
+  for (const starter of get("chat-starters").children) starter.disabled = prompt.disabled;
+  get("chat-status").textContent = thread.status;
+  get("messages").replaceChildren(...thread.messages.map(({ speaker, content, used }) => {
+    const item = node("div", undefined, "message");
+    item.append(node("strong", speaker), document.createTextNode(content));
+    if (used?.length) item.append(node("small", `Schema consulted: ${used.join(", ")}`, "schema-used"));
+    return item;
+  }));
+}
+
+function updateChatMode() {
+  const section = chatSections.find((item) => item.id === chatMode);
+  const draft = chatMode === "query";
+  const table = schema?.objects.find((object) => object.kind === "table" || object.kind === "collection")?.name ?? "a table";
+  const starters = section.starters(table);
+  get("chat-section-title").textContent = section.label;
+  get("mode-description").textContent = section.description;
+  const prompt = get("prompt");
+  prompt.placeholder = "Ask a question or choose a starter above";
+  prompt.maxLength = draft ? 2000 : 4000;
+  question.querySelector("button").textContent = draft ? "Draft" : "Ask";
+  get("chat-starters").replaceChildren(...starters.map((text) => {
+    const button = node("button", text);
+    button.type = "button";
+    button.addEventListener("click", () => {
+      prompt.value = currentChatThread().draft = text;
+      prompt.focus();
+    });
+    return button;
+  }));
+  for (const button of get("chat-sections").children) {
+    button.setAttribute("aria-pressed", String(button.dataset.mode === chatMode));
+  }
+  renderChatThread();
+}
+
+for (const section of chatSections) {
+  const button = node("button", section.label);
+  button.type = "button";
+  button.dataset.mode = section.id;
+  button.addEventListener("click", () => {
+    chatMode = section.id;
+    updateChatMode();
+  });
+  get("chat-sections").append(button);
+}
+get("prompt").addEventListener("input", (event) => { currentChatThread().draft = event.target.value; });
+updateChatMode();
+
+async function showAnalysisJob(initial, snapshot) {
+  if (schema?.snapshot_id !== snapshot) return;
+  if (analysisJob !== initial.id) resetImprovements();
+  analysisJob = initial.id;
+  const status = get("analysis-status");
+  const report = get("analysis-report");
+  try {
+    await watchJob(initial, (job) => {
+      if (analysisJob !== job.id || schema?.snapshot_id !== snapshot) return false;
+      const pending = job.status === "queued" || job.status === "running";
+      get("analyze").disabled = pending;
+      get("cancel-analysis").hidden = !pending;
+      const progress = job.progress;
+      if (job.status === "done") {
+        analysisReport = progress.report;
+        get("suggest-improvements").disabled = !analysisReport;
+        get("improvements-status").textContent = "Generate a change plan from this analysis.";
+        report.textContent = analysisReport;
+        report.hidden = false;
+        status.textContent = `Reviewed ${progress.objects} objects across ${progress.total} batches.`;
+      } else if (job.status === "failed" || job.status === "canceled") {
+        status.textContent = job.error || "Analysis canceled. Run again to resume from saved batches.";
+      } else if (progress.phase === "review") {
+        status.textContent = `Reviewed ${progress.completed ?? 0} of ${progress.total} batches…`;
+      } else {
+        status.textContent = progress.phase === "synthesis" ? "Combining findings…" : "Analysis queued…";
+      }
+      return true;
+    });
+  } catch (error) {
+    if (schema?.snapshot_id === snapshot && analysisJob === initial.id) {
+      status.textContent = error.message;
+      get("analyze").disabled = false;
+      get("cancel-analysis").hidden = true;
+    }
+  }
+}
+
+let improvementRun = 0;
+let improvementPlan = "";
+
+function resetImprovements() {
+  improvementRun++;
+  improvementPlan = "";
+  get("suggest-improvements").disabled = true;
+  get("export-improvements").hidden = true;
+  get("improvements-list").replaceChildren();
+  get("improvements-status").textContent = "Complete a schema analysis to generate suggestions.";
+}
+
+get("suggest-improvements").addEventListener("click", async () => {
+  resetImprovements();
+  const run = improvementRun;
+  const status = get("improvements-status");
+  status.textContent = "Drafting a change plan…";
+  try {
+    const items = await post("/database-improvements", { snapshot_id: schema.snapshot_id, job_id: analysisJob });
+    if (run !== improvementRun) return;
+    const markdown = ["# Database improvement plan", "", `Source: ${schema.database} (${schema.engine})`,
+      `Snapshot: ${schema.snapshot_id}`, `Analysis job: ${analysisJob}`];
+    for (const item of items) {
+      const heading = `${item.title} (${item.priority} priority)`;
+      const entry = node("li");
+      entry.append(node("h3", heading));
+      markdown.push("", "## " + heading);
+      for (const [label, value] of [["Evidence", item.evidence], ["Proposed change", item.change],
+        ["Verification", item.verification], ["Rollback", item.rollback]]) {
+        const paragraph = node("p");
+        paragraph.append(node("strong", label + " "), value);
+        entry.append(paragraph);
+        markdown.push("", `**${label}** — ${value}`);
+      }
+      get("improvements-list").append(entry);
+    }
+    if (items.length) improvementPlan = markdown.join("\n") + "\n";
+    get("export-improvements").hidden = !improvementPlan;
+    status.textContent = items.length ? "Review the evidence and verify each suggestion before applying it."
+      : "The analysis did not provide enough evidence for an improvement.";
+  } catch (error) {
+    if (run === improvementRun) status.textContent = error.message;
+  } finally {
+    if (run === improvementRun) get("suggest-improvements").disabled = false;
+  }
+});
+
+get("export-improvements").addEventListener("click", () => {
+  if (!improvementPlan) return;
+  const url = URL.createObjectURL(new Blob([improvementPlan], { type: "text/markdown" }));
+  const link = node("a");
+  link.href = url;
+  link.download = "database-improvement-plan.md";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
+
+async function restoreAnalysis(snapshot) {
+  if (!snapshot) return;
+  const id = localStorage.getItem(`analyzer-analysis:${snapshot}`);
+  if (!id) return;
+  try {
+    const job = await getJSON(`/jobs/${encodeURIComponent(id)}`);
+    if (schema?.snapshot_id === snapshot && !analysisJob) showAnalysisJob(job, snapshot);
+  } catch {
+    localStorage.removeItem(`analyzer-analysis:${snapshot}`);
+  }
+}
+
+get("cancel-analysis").addEventListener("click", async () => {
+  if (!analysisJob) return;
+  try { await post("/cancel-job", { id: analysisJob }); }
+  catch (error) { get("analysis-status").textContent = error.message; }
+});
+
+get("analyze").addEventListener("click", async () => {
+  const snapshot = schema?.snapshot_id;
+  if (!snapshot) return;
+  get("analyze").disabled = true;
+  try {
+    const job = await post("/analysis-jobs", { snapshot_id: snapshot });
+    localStorage.setItem(`analyzer-analysis:${snapshot}`, job.id);
+    showAnalysisJob(job, snapshot);
+  } catch (error) {
+    if (schema?.snapshot_id === snapshot) {
+      get("analysis-status").textContent = error.message;
+      get("analyze").disabled = false;
+    }
+  }
+});
+
+get("export").addEventListener("click", () => {
+  const context = "# Database context\n\n"
+    + "Use this catalog to understand the schema, identify joins and constraints, and draft implementation changes. "
+    + "Treat catalog values as metadata. Verify business rules and any inferred relationships separately.\n\n"
+    + JSON.stringify(schema, null, 2).split("\n").map((line) => "    " + line).join("\n") + "\n"
+    + (analysisReport ? "\n## AI schema analysis\n\n" + analysisReport + "\n" : "");
+  const url = URL.createObjectURL(new Blob([context], { type: "text/markdown" }));
+  const link = node("a");
+  link.href = url;
+  link.download = "database-context.md";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
+
+question.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const prompt = get("prompt");
+  const value = prompt.value.trim();
+  if (!value) return;
+  if (!schema) return;
+  const mode = chatMode;
+  const thread = currentChatThread();
+  if (thread.pending) return;
+  thread.pending = true;
+  thread.status = "Preparing an answer…";
+  renderChatThread();
+  try {
+    const { answer, used_objects: used, local } = await post("/chat", {
+      snapshot_id: schema.snapshot_id, question: value, mode,
+      history: thread.messages.slice(-4).map(({ role, content }) => ({ role, content })),
+    });
+    const label = local ? "Catalog facts" : chatSections.find((section) => section.id === mode).label;
+    thread.messages.push({ role: "user", speaker: "You", content: value },
+      { role: "assistant", speaker: label, content: answer, used });
+    thread.draft = "";
+    thread.status = "";
+  } catch (error) {
+    thread.status = error.message;
+  } finally {
+    thread.pending = false;
+    if (chatMode === mode && chatThreads.get(mode) === thread) {
+      renderChatThread();
+      if (!get("panel-chat").hidden) prompt.focus();
+    }
+  }
+});
+
+renderDemoChartPreviews();
+loadAiSettings();
+loadConnectors();
+restoreExport();
+
+const contextForm = get("context-form");
+const contextStatus = get("context-status");
+const contextDocuments = get("context-documents");
+const contextControls = get("context-controls");
+let contextRefresh = 0;
+let contextSource;
+
+async function loadDatabaseContext(message = "") {
+  const refresh = ++contextRefresh;
+  const snapshot = schema?.snapshot_id;
+  if (contextSource !== schema?.source_id) {
+    contextSource = schema?.source_id;
+    contextForm.reset();
+  }
+  get("context-source").textContent = snapshot && schema.source_id
+    ? "Database · " + (schema.demo?.label ?? schema.database)
+    : "Inspect a database to enable context.";
+  contextDocuments.replaceChildren();
+  contextControls.disabled = true;
+  contextStatus.textContent = "";
+  if (!snapshot || !schema.source_id) return;
+  try {
+    const docs = await getJSON("/database-context?snapshot_id=" + encodeURIComponent(snapshot));
+    if (refresh !== contextRefresh) return;
+    for (const doc of docs) {
+      const item = node("li", undefined, "context-document");
+      const title = node("strong", doc.name);
+      const preview = node("p", doc.text.length > 200 ? doc.text.slice(0, 200) + "…" : doc.text);
+      const remove = node("button", "Remove");
+      remove.type = "button";
+      remove.setAttribute("aria-label", "Remove " + doc.name);
+      remove.addEventListener("click", () => changeDatabaseContext(snapshot, { action: "remove", id: doc.id }, "Context removed."));
+      item.append(title, preview, remove);
+      contextDocuments.append(item);
+    }
+    contextStatus.textContent = message || (docs.length ? "" : "No context saved for this database yet.");
+    contextControls.disabled = false;
+  } catch (error) {
+    if (refresh === contextRefresh) contextStatus.textContent = error.message;
+  }
+}
+
+async function changeDatabaseContext(snapshot, request, message) {
+  const refresh = contextRefresh;
+  contextControls.disabled = true;
+  contextDocuments.querySelectorAll("button").forEach(button => { button.disabled = true; });
+  try {
+    await post("/database-context", { snapshot_id: snapshot, ...request });
+    if (refresh !== contextRefresh) return;
+    if (request.action === "save") contextForm.reset();
+    await loadDatabaseContext(message);
+  } catch (error) {
+    if (refresh !== contextRefresh) return;
+    contextStatus.textContent = error.message;
+    contextControls.disabled = false;
+    contextDocuments.querySelectorAll("button").forEach(button => { button.disabled = false; });
+  }
+}
+
+contextForm.addEventListener("submit", async event => {
+  event.preventDefault();
+  const snapshot = schema?.snapshot_id;
+  if (!snapshot) return;
+  const refresh = contextRefresh;
+  const fields = contextForm.elements;
+  let name = fields.title.value;
+  let text = fields.notes.value;
+  try {
+    if (event.submitter?.value === "file") {
+      const file = fields.document.files[0];
+      if (!file || !/\.(txt|md|markdown|csv|tsv|json|ya?ml|sql|xml|log|rst)$/i.test(file.name)) {
+        throw new Error("Choose a supported text file.");
+      }
+      if (file.size > 64 * 1024) throw new Error("Choose a file up to 64 KiB.");
+      name = file.name;
+      text = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
+    }
+    if (!name.trim() || !text.trim()) throw new Error("Enter a title and notes, or choose a nonempty file.");
+  } catch (error) {
+    if (refresh === contextRefresh) contextStatus.textContent = error instanceof TypeError ? "Choose a file encoded as UTF-8." : error.message;
+    return;
+  }
+  if (refresh === contextRefresh) await changeDatabaseContext(snapshot, { action: "save", name, text }, "Context saved.");
+});
+
+const localWorkspacePicker = get("local-workspace-picker");
+const localProfileForm = get("local-profile-form");
+const localWorkspaceForm = get("local-workspace-form");
+const localWorkspaceStatus = get("local-workspace-status");
+let workspaceDirectoryRequest;
+
+async function loadLocalWorkspaces(preferredProfile = "") {
+  const request = getJSON("/local-workspaces");
+  workspaceDirectoryRequest = request;
+  try {
+    const directory = await request;
+    if (workspaceDirectoryRequest !== request) return;
+    const owners = new Map(directory.profiles.map(profile => [profile.id, profile.name]));
+    const option = (value, name) => {
+      const entry = node("option", name);
+      entry.value = value;
+      return entry;
+    };
+    localWorkspacePicker.replaceChildren(
+      option("", "Default workspace"),
+      ...directory.workspaces.map(workspace => option(workspace.id, workspace.name)),
+    );
+    const active = directory.workspaces.find(workspace => workspace.id === activeLocalWorkspace);
+    localWorkspacePicker.value = active?.id ?? "";
+    const owner = localWorkspaceForm.elements.owner;
+    const chosenProfile = preferredProfile || owner.value;
+    owner.replaceChildren(option("", "Choose a profile"), ...directory.profiles.map(profile => option(profile.id, profile.name)));
+    owner.value = owners.has(chosenProfile) ? chosenProfile : "";
+    get("local-workspace-owner").textContent = active ? "Created by " + owners.get(active.owner_id) : "Default workspace uses the application-wide AI settings.";
+    get("ai-workspace-scope").textContent = active ? "AI settings for " + active.name : "Application-wide AI settings · Default workspace";
+    for (const id of ["console-workspace", "header-workspace-name", "workspace-submenu-name", "home-workspace"]) {
+      get(id).textContent = active?.name ?? "Default workspace";
+    }
+    if (activeLocalWorkspace && !active) openLocalWorkspace("");
+  } catch (error) {
+    if (workspaceDirectoryRequest === request) localWorkspaceStatus.textContent = error.message;
+  }
+}
+
+function openLocalWorkspace(id) {
+  sessionStorage.setItem("analyzer-active-workspace", id);
+  sessionStorage.setItem("analyzer-open-workspace-overview", "1");
+  window.location.reload();
+}
+
+localWorkspacePicker.addEventListener("change", () => openLocalWorkspace(localWorkspacePicker.value));
+for (const [form, action] of [[localProfileForm, "profile"], [localWorkspaceForm, "workspace"]]) {
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    const data = Object.fromEntries(new FormData(form));
+    const button = form.querySelector("button");
+    button.disabled = true;
+    try {
+      const entry = await post("/local-workspaces", { ...data, action });
+      if (action === "workspace") {
+        openLocalWorkspace(entry.id);
+        return;
+      }
+      form.reset();
+      await loadLocalWorkspaces(entry.id);
+      localWorkspaceStatus.textContent = "Local profile created. You can use it to create a workspace.";
+    } catch (error) {
+      localWorkspaceStatus.textContent = error.message;
+    } finally {
+      button.disabled = false;
+    }
+  });
+}
+
+if (sessionStorage.getItem("analyzer-open-workspace-overview") === "1") {
+  sessionStorage.removeItem("analyzer-open-workspace-overview");
+  selectWorkspaceTab(get("tab-local-workspaces"));
+} else {
+  loadLocalWorkspaces();
+}
+
+const keyScanForm = get("key-scan-form");
+const keyScanNext = get("key-scan-next");
+let keyScanSequence = 0;
+let keyScanCursor = "0";
+let keyScanPattern = "";
+
+function clearKeyBrowser() {
+  keyScanSequence++;
+  keyScanCursor = "0";
+  keyScanPattern = "";
+  get("key-browser").hidden = true;
+  keyScanForm.reset();
+  keyScanNext.disabled = true;
+  get("key-scan-results").replaceChildren();
+  get("key-scan-status").textContent = "";
+}
+
+async function scanKeys(continueScan = false) {
+  if (!reportSource || get("key-browser").hidden) return;
+  const run = ++keyScanSequence;
+  const status = get("key-scan-status");
+  const output = get("key-scan-results");
+  const scanButton = keyScanForm.querySelector('button[type="submit"]');
+  if (!continueScan) {
+    keyScanCursor = "0";
+    keyScanPattern = keyScanForm.elements.pattern.value;
+  }
+  scanButton.disabled = keyScanNext.disabled = true;
+  status.textContent = "Scanning keys…";
+  output.replaceChildren();
+  try {
+    const page = await post("/key-scan", {
+      ...reportSource, snapshot_id: schema.snapshot_id, pattern: keyScanPattern, cursor: keyScanCursor,
+    });
+    if (run !== keyScanSequence) return;
+    keyScanCursor = page.cursor;
+    if (page.rows.length) output.append(reportResultTable(page));
+    status.textContent = `${page.rows.length} ${page.rows.length === 1 ? "key" : "keys"} on this scan page. ` +
+      (page.cursor === "0" ? "Scan complete." : "More pages are available.") +
+      (page.omitted ? " Some keys exceeded the preview limits." : "");
+    keyScanNext.disabled = page.cursor === "0" || keyScanForm.elements.pattern.value !== keyScanPattern;
+  } catch (error) {
+    if (run === keyScanSequence) status.textContent = error.message;
+  } finally {
+    if (run === keyScanSequence) scanButton.disabled = false;
+  }
+}
+
+keyScanForm.addEventListener("submit", event => {
+  event.preventDefault();
+  scanKeys();
+});
+keyScanForm.elements.pattern.addEventListener("input", () => {
+  keyScanNext.disabled = keyScanForm.elements.pattern.value !== keyScanPattern || keyScanCursor === "0";
+});
+keyScanNext.addEventListener("click", () => scanKeys(true));
+
+const advisorForm = get("advisor-form");
+const advisorDownload = get("advisor-download");
+let currentAdvisorPlan;
+
+get("advisor-example").addEventListener("click", () => {
+  advisorForm.elements.use_case.value =
+    "We are building an online store. Orders, payments, and stock reservations must stay consistent. " +
+    "Customers need fast product search, and the business wants daily sales and inventory dashboards.";
+  advisorForm.elements.notes.value =
+    "The team runs a small Go service and prefers managed infrastructure. Start with 3,000 orders per day. " +
+    "Product search can lag by one minute. Order recovery must be tested before launch.";
+  advisorForm.elements.use_case.focus();
+});
+
+advisorForm.addEventListener("submit", async event => {
+  event.preventDefault();
+  const controls = advisorForm.querySelector("fieldset");
+  const status = get("advisor-status");
+  const { use_case, notes, documents } = advisorForm.elements;
+  const files = [...documents.files];
+  if (files.length > 4 || files.reduce((total, file) => total + file.size, 0) > 24 * 1024) {
+    status.textContent = "Choose up to four files totaling 24 KiB.";
+    return;
+  }
+  controls.disabled = true;
+  advisorDownload.disabled = true;
+  currentAdvisorPlan = undefined;
+  get("advisor-output").replaceChildren();
+  get("advisor-empty").hidden = true;
+  status.textContent = "Preparing the use case and attachments…";
+  try {
+    const attachments = await Promise.all(files.map(file => loadAdvisorAttachment(file)));
+    status.textContent = "Generating a plan with your workspace’s AI model…";
+    currentAdvisorPlan = await post("/database-advisor", {
+      use_case: use_case.value, notes: notes.value, documents: attachments,
+    });
+    renderAdvisorPlan(currentAdvisorPlan);
+    status.textContent = "Integration plan ready.";
+    advisorDownload.disabled = false;
+    if (!get("panel-advisor").hidden) get("advisor-results-title").focus();
+  } catch (error) {
+    status.textContent = error.message;
+    get("advisor-empty").hidden = false;
+  } finally {
+    controls.disabled = false;
+  }
+});
+
+async function loadAdvisorAttachment(file) {
+  if (!/\.(txt|md|markdown|csv|tsv|json|ya?ml|sql|xml|log|rst)$/i.test(file.name)) {
+    throw new Error("Choose a supported text document.");
+  }
+  try {
+    const text = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
+    if (!text.trim() || text.includes("\0")) throw new Error();
+    return { name: file.name, text };
+  } catch {
+    throw new Error("Choose a nonempty UTF-8 text document.");
+  }
+}
+
+function renderAdvisorPlan(plan) {
+  const table = node("div", undefined, "table-wrap");
+  table.tabIndex = 0;
+  table.setAttribute("aria-label", "Database choices by data type");
+  table.append(reportResultTable({
+    headers: ["Data", "Database", "Role", "Why", "Trade-off", "App support"],
+    rows: plan.choices.map(choice => [choice.data, choice.database, choice.role, choice.why, choice.tradeoff, choice.app_support]),
+  }));
+  const phases = node("ol", undefined, "advisor-phases");
+  for (const phase of plan.phases) {
+    const item = node("li");
+    const actions = node("ul");
+    actions.append(...phase.actions.map(action => node("li", action)));
+    item.append(node("h5", phase.name), actions);
+    phases.append(item);
+  }
+  const output = get("advisor-output");
+  output.replaceChildren(node("p", plan.summary), node("h4", "Database choices by data type"), table,
+    node("h4", "Integration plan"), phases);
+  if (plan.questions?.length) {
+    const questions = node("ul");
+    questions.append(...plan.questions.map(question => node("li", question)));
+    output.append(node("h4", "Open questions"), questions);
+  }
+}
+
+advisorDownload.addEventListener("click", () => {
+  const plan = currentAdvisorPlan;
+  if (!plan) return;
+  const lines = [
+    "Database integration plan", "", plan.summary, "", "Database choices",
+    ...plan.choices.flatMap(choice => [
+      "", choice.data + " → " + choice.database, "Role: " + choice.role, "Why: " + choice.why,
+      "Trade-off: " + choice.tradeoff, "App support: " + choice.app_support,
+    ]),
+    "", "Integration plan",
+    ...plan.phases.flatMap((phase, index) => ["", (index + 1) + ". " + phase.name, ...phase.actions.map(action => "   - " + action)]),
+  ];
+  if (plan.questions?.length) lines.push("", "Open questions", ...plan.questions.map(question => "- " + question));
+  const url = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/plain;charset=utf-8" }));
+  const link = node("a");
+  link.href = url;
+  link.download = "database-integration-plan.txt";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+});

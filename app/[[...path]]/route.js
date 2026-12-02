@@ -1,0 +1,87 @@
+import { createReadStream } from "node:fs";
+import { join } from "node:path";
+import { Readable } from "node:stream";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+const staticFiles = new Map([
+  ["", "index.html"], ["shared", "shared.html"], ["runner.js", "runner.js"],
+  ...["app.js", "reports.js", "health.js", "workspace.js", "dashboard.js", "financial.js", "quality.js", "business.js", "sharing.js", "share-view.js", "style.css", "database-art.webp", "schema-art.webp", "database-logo.webp",
+    "product-dashboard.webp", "product-dashboard-light.webp", "engine-sqlite.gif", "engine-mysql.png", "engine-postgresql.png", "engine-mongodb.ico", "engine-redis.png", "engine-valkey.png",
+    "vendor/echarts.min.js", "vendor/tabulator.min.js", "vendor/tabulator_midnight.min.css",
+    "vendor/echarts.LICENSE", "vendor/echarts.NOTICE", "vendor/tabulator.LICENSE"].map((name) => [name, name]),
+]);
+const getRoutes = new Set(["local-workspaces", "database-context", "workspace", "schema-versions", "schema-diff", "report-joins", "health-history", "health-events",
+  "scale-results", "ai-usage", "metrics", "share-email-settings", "ai-settings", "connectors"]);
+const postRoutes = new Set(["database-advisor", "key-scan", "local-workspaces", "database-context", "database-runner", "database-improvements", "financial-dashboard-draft", "financial-dashboard-save",
+  "financial-dashboard-explain", "dashboard-xlsx", "workspace", "report-explain", "health", "health-policy",
+  "health-explain", "ai-usage", "analysis-jobs", "export-jobs", "cancel-job", "report-command",
+  "report-draft", "report", "table-page", "dashboard-drill", "quality-check", "health-monitor", "report-xlsx", "analyze", "inspect", "ai-settings", "chat", "share-qr", "share-email", "share-email-settings"]);
+const securityHeaders = {
+  "cache-control": "no-store",
+  "x-content-type-options": "nosniff",
+  "content-security-policy": "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+};
+
+function error(status, message) {
+  return Response.json({ error: message }, { status, headers: securityHeaders });
+}
+
+async function route(request, { params }) {
+  const { path = [] } = await params;
+  const port = process.env.PORT || "3000";
+  const hosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
+  const host = request.headers.get("host");
+  if (!hosts.has(host)) return error(403, "Open the app on localhost.");
+
+  const name = path.join("/");
+  const post = request.method === "POST";
+  if (!post && staticFiles.has(name)) {
+    const file = staticFiles.get(name);
+    const type = file.endsWith(".html") ? "text/html" : file.endsWith(".js") ? "text/javascript"
+      : file.endsWith(".css") ? "text/css" : "text/plain";
+    const imageType = { webp: "image/webp", png: "image/png", gif: "image/gif", ico: "image/x-icon" }[file.split(".").pop()];
+    const contentType = imageType ?? `${type}; charset=utf-8`;
+    return new Response(Readable.toWeb(createReadStream(join(process.cwd(), "web", file))), {
+      headers: { ...securityHeaders, "content-type": contentType },
+    });
+  }
+  if (post && (request.headers.get("origin") !== `http://${host}`
+      || request.headers.get("content-type") !== "application/json")) {
+    return error(403, "Request must come from the local app.");
+  }
+
+  const allowed = post ? postRoutes.has(name)
+    : getRoutes.has(name) || /^(?:catalogs\/[a-f0-9]+|jobs\/[a-f0-9]+(?:\/download)?)$/.test(name);
+  if (!allowed) return error(404, "Page not found.");
+  const backendPort = process.env.ANALYZER_BACKEND_PORT || "8766";
+  if (!/^\d{1,5}$/.test(backendPort) || Number(backendPort) < 1 || Number(backendPort) > 65535 || backendPort === port) {
+    return error(503, "Configure a separate local analyzer service port.");
+  }
+  const upstream = `http://127.0.0.1:${backendPort}`;
+  try {
+    const response = await fetch(`${upstream}/${name}${new URL(request.url).search}`, {
+      method: request.method,
+      ...(post ? { body: request.body, duplex: "half" } : {}),
+      headers: {
+        ...(post ? { origin: upstream, "content-type": "application/json" } : {}),
+        "x-analyzer-workspace": request.headers.get("x-analyzer-workspace") ?? "",
+      },
+      signal: request.signal,
+      cache: "no-store",
+      redirect: "error",
+    });
+    const headers = new Headers(securityHeaders);
+    for (const name of ["content-type", "content-disposition"]) {
+      const value = response.headers.get(name);
+      if (value) headers.set(name, value);
+    }
+    return new Response(response.body, { status: response.status, headers });
+  } catch {
+    return error(503, "The local analyzer service is unavailable.");
+  }
+}
+
+export const GET = route;
+export const POST = route;

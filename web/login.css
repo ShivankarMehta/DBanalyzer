@@ -305,6 +305,14 @@ button, .account-primary {
     grid-template-areas: "sign-in";
   }
   .account-art { display: none; }
+  .account-panel { text-align: center; }
+  .account-top { position: relative; justify-content: center; padding-inline: 3rem; min-height: 44px; }
+  .account-panel .account-brand { min-width: 0; justify-content: center; }
+  .account-brand img { flex: none; }
+  .account-top .account-theme { position: absolute; inset-inline-end: 0; }
+  .account-panel .account-primary { position: relative; justify-content: center; padding-inline: 2.5rem; }
+  .account-primary span { position: absolute; inset-inline-end: .9rem; }
+  .account-panel .account-options li > :not(.account-option-icon) { padding-inline: 3rem; }
 }
 @media (max-height: 850px) {
   .account-body { padding-block: clamp(.55rem, 2dvh, 1rem); }

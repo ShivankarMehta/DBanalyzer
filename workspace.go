@@ -25,6 +25,9 @@ func sourceIdentity(input inspection) string {
 		if c.Port != "" {
 			port = c.Port
 		}
+		if input.Engine == "chroma" || input.Engine == "turbopuffer" {
+			return contentID(input.Engine, strings.ToLower(c.Host), port, c.Namespace, c.Database)
+		}
 		return contentID(input.Engine, strings.ToLower(c.Host), port, c.User)
 	}
 	if isKeyspaceEngine(input.Engine) {

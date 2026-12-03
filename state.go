@@ -42,6 +42,12 @@ func openAppState(dir string) (*appState, error) {
 	_, err = db.Exec(`
 		CREATE TABLE IF NOT EXISTS snapshots(id TEXT PRIMARY KEY,meta BLOB NOT NULL);
 		CREATE TABLE IF NOT EXISTS local_profiles(id TEXT PRIMARY KEY,name TEXT NOT NULL COLLATE NOCASE UNIQUE);
+		CREATE TABLE IF NOT EXISTS hosted_profile_settings(username TEXT PRIMARY KEY,display_name TEXT NOT NULL);
+		CREATE TABLE IF NOT EXISTS hosted_email_accounts(email TEXT PRIMARY KEY,username TEXT NOT NULL UNIQUE,
+		  workspace TEXT NOT NULL REFERENCES local_workspaces(id),kind TEXT NOT NULL,organization TEXT NOT NULL);
+		CREATE TABLE IF NOT EXISTS hosted_email_links(email TEXT PRIMARY KEY,digest TEXT NOT NULL UNIQUE,issued INTEGER NOT NULL,
+		  purpose TEXT NOT NULL,name TEXT NOT NULL,kind TEXT NOT NULL,organization TEXT NOT NULL);
+		CREATE TABLE IF NOT EXISTS hosted_email_quota(hour INTEGER PRIMARY KEY,requests INTEGER NOT NULL);
 		CREATE TABLE IF NOT EXISTS local_workspaces(
 		  id TEXT PRIMARY KEY,name TEXT NOT NULL COLLATE NOCASE UNIQUE,owner TEXT NOT NULL REFERENCES local_profiles(id),
 		  provider TEXT NOT NULL DEFAULT 'ollama',model TEXT NOT NULL DEFAULT '');

@@ -219,13 +219,13 @@ var postgresQueries = sqlCatalogQueries{
   LEFT JOIN pg_namespace target_schema ON target_schema.oid=target.relnamespace
   ORDER BY r.relname,p.conname`,
 	postgresObjects + `SELECT r.relname AS object_name,c.relname AS name,i.indisunique AS is_unique,
-  pg_get_indexdef(i.indexrelid) AS definition,
+  pg_get_indexdef(i.indexrelid) AS definition,am.amname AS method,
   i.indpred IS NOT NULL OR NOT i.indisvalid AS partial,
   (SELECT json_agg(json_build_object('name',a.attname) ORDER BY k.ord)::text
    FROM unnest(i.indkey) WITH ORDINALITY AS k(num,ord)
    LEFT JOIN pg_attribute a ON a.attrelid=i.indrelid AND a.attnum=k.num
    WHERE k.ord <= i.indnkeyatts) AS key_columns FROM relations r JOIN pg_index i ON i.indrelid=r.oid
-  JOIN pg_class c ON c.oid=i.indexrelid ORDER BY r.relname,c.relname`,
+  JOIN pg_class c ON c.oid=i.indexrelid JOIN pg_am am ON am.oid=c.relam ORDER BY r.relname,c.relname`,
 }
 
 func openRelational(request inspection) (*sql.DB, error) {

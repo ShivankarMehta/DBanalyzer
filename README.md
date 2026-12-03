@@ -4,6 +4,10 @@ A local browser app that reads a database catalog, builds a searchable schema tr
 
 ## Start the app
 
+### End-to-end checks
+
+With PowerShell 7, run `./scripts/Test-EndToEnd.ps1 -BaseUrl http://127.0.0.1:8765` against an instance started with a disposable `ANALYZER_STATE_DIR`. The local checks create a saved report, a dashboard, and an export job. Add `-LocalAI` to verify the guided demo with Ollama, or use `-PublicDemo` against a hosted demo instance to verify the public restrictions.
+
 ### Render Free submission demo
 
 Create a Render Blueprint from this repository to use `render.yaml`. The public demo opens without sign-in and provides schema browsing, sample rows, reports, and data quality checks. It uses a dedicated synthetic workspace and blocks shared workspace changes, saved jobs, and custom connections.
@@ -31,15 +35,40 @@ The Go service binds to localhost. For hosted access, create the workspaces loca
 ```json
 {
   "analyst": {
+    "type": "individual",
     "password_sha256": "<SHA-256 hex digest of the access token>",
     "workspaces": ["<existing workspace ID>"]
+  },
+  "team-member": {
+    "type": "corporate",
+    "organization": "Example Company",
+    "password_sha256": "<SHA-256 hex digest of a different access token>",
+    "workspaces": ["<existing team workspace ID>"]
   }
 }
 ```
 
+In **Account** in the header, users can view their account type and edit their display name. Corporate team members have separate accounts and can be assigned the same workspace. The operator manages account type, organization, and memberships in the accounts file. Existing accounts with no type are treated as individual accounts.
+
 Generate a unique access token for each account from 32 cryptographically random bytes, encoded as 64 hexadecimal characters. Hash the token text itself and store only the digest in the accounts file. Users sign in through the browser with their username and the token. Keep the accounts file private and restart the service to apply membership changes. Protect the HTTPS endpoint with request limits at the reverse proxy.
 
 Hosted mode permits built-in demos and operator-configured scale fixtures. Use read-only credentials and restrict deployment egress to the configured fixture destinations. Hosted SQL Runner is limited to demo reads. Connection creation, transfers, email, AI requests and provisioning, and workspace creation remain available in the localhost workflow.
+
+#### Email registration and passwordless sign-in
+
+Set `ANALYZER_PUBLIC_ORIGIN` to the private deployment's HTTPS origin and supply the server-side SMTP settings below. This adds **Create an account** and **Sign in with email** to the sign-in page. An email-only deployment can omit `ANALYZER_ACCOUNTS_FILE`. Proxy or load balancer logging should omit query strings for `/auth/verify`, which carries a short-lived credential.
+
+- `ANALYZER_AUTH_SMTP_HOST` and `ANALYZER_AUTH_SMTP_FROM` set the mail server and verified sender address.
+- `ANALYZER_AUTH_SMTP_USERNAME` and `ANALYZER_AUTH_SMTP_PASSWORD` set the SMTP credentials when the relay requires authentication.
+- `ANALYZER_AUTH_SMTP_SECURITY` selects `starttls` (default) or `tls`. Use `ANALYZER_AUTH_SMTP_PORT` to override port 587 or 465, respectively.
+
+A user registers as individual or corporate and confirms a single-use link within 15 minutes. Verification creates a private workspace. Corporate registration records the organization name and gives access to that new workspace. Membership in an existing corporate workspace stays under operator control. Registered users sign in again by requesting another link. Keep `ANALYZER_STATE_DIR` on persistent storage so accounts and workspace assignments survive restarts.
+
+#### Google and corporate single sign-on
+
+In private hosted mode, create a confidential web application at your identity provider and register `https://<your-public-host>/auth/callback` as its exact redirect URI. Set `ANALYZER_OIDC_CLIENT_ID` and `ANALYZER_OIDC_CLIENT_SECRET` on the Go service. The default provider is Google. To use another OpenID Connect provider, set `ANALYZER_OIDC_ISSUER` to its HTTPS issuer URL. Each deployment uses one provider with Authorization Code and PKCE support. [Google OpenID Connect setup](https://developers.google.com/identity/openid-connect/openid-connect)
+
+For each approved individual or corporate account, set `oidc_subject` in the hosted accounts file to the user's immutable `sub` from the configured provider. Keep the account's workspace IDs and account type. The `password_sha256` field is optional for accounts that only use single sign-on. Review all subject mappings before switching providers. Users can sign out under **Account** in the header. Browser sessions last up to one hour and expire if the Go service restarts.
 
 ```powershell
 go run .
@@ -53,6 +82,17 @@ Open [Database Analyzer](http://127.0.0.1:8765). The built-in store demo loads a
 - **MongoDB** uses a connection URI for an account with the database's `read` role. Select the database to inspect collections, views, indexes, and validators. Enable **Infer fields** to inspect names and types in up to 20 documents per collection. The tree, chat, and export include schema metadata and exclude sampled values.
 
 ## Browse other database catalogs
+
+### Document Analyzer
+
+In the local app, open **Document Analyzer** to index a text-based PDF up to 64 MiB, 1,500 pages, or 5,000 text chunks. The first limit reached applies. Use PostgreSQL with pgvector enabled and a dedicated account that can create and write the document index table. Install an Ollama embedding model, such as `nomic-embed-text`, and select an Ollama chat model in **AI Settings**.
+
+The tool stores extracted text and embeddings in your configured database. Keep the returned document ID and use the same destination and embedding model to ask questions later. Answers use up to four retrieved excerpts and show their page numbers. Run OCR on scanned PDFs before uploading. The public hosted demo has no document upload access.
+
+- **Chroma** uses its v2 HTTP API. Enter the host, port, tenant, and database. For Chroma Cloud, use `api.trychroma.com`, port 443, verified HTTPS, and an API token. For a local server, use its actual port and protocol. Explore Tables lists up to 500 collections.
+- **Turbopuffer** uses the project's regional HTTPS API host, a workspace project label, and an API key with list permission. Explore Tables lists up to 500 namespaces.
+
+For a project that stores embeddings in PostgreSQL, select **pgvector (PostgreSQL)** in **Connections**. Enter the host, port, database, and schema with a read-only account. In **Explore tables**, choose **Show only vector objects** to find vector columns and HNSW or IVFFlat indexes. Database Analyzer discovers table names, declared vector dimensions, and index methods from the connected schema.
 
 Open **Connections**, select an engine, and choose **Inspect database**. Use **Explore tables** to view the catalog. These connectors list up to 500 objects from the selected database, schema, project, or API. Their scope is read-only metadata inspection.
 
@@ -78,6 +118,8 @@ The Go service records committed batch counts and errors in workspace history. A
 - In **AI settings**, choose OpenAI, Anthropic, or Google Gemini, enter a model ID available to your account and its API key, then select **Save AI settings**. The app stores keys in your OS credential store and reuses the selected provider for schema chat and query drafting. Cloud requests include the selected schema metadata, your question, and recent chat history. If a key saved by the previous Python version is absent, enter it again.
 - To run all AI features locally, start the Go service with `ANALYZER_LOCAL_AI=1`. This uses Ollama without reading or changing saved cloud-provider settings. The default is `qwen2.5-coder:1.5b`. Run `ollama pull qwen2.5-coder:1.5b` first, or set `OLLAMA_MODEL` to a different installed local model before starting the app.
 - For local chat, choose Ollama and enter a model installed on your local Ollama server. You can also set `OLLAMA_MODEL` before starting the app to provide a default without configuring a credential store. Ollama listens on port 11434 by default. [Ollama chat API](https://docs.ollama.com/api/chat)
+- In **Database Assistant → Data Analysis**, ask about a connected table or collection. The local Ollama model proposes a report plan, Database Analyzer validates and runs it read-only, and the answer includes the results it used. The analysis sends up to 25 result rows to the local model. Metadata-only connectors support schema questions through the existing assistant sections.
+- AI calls reserve space for their output before submitting prompts. Ollama uses the model's reported context size up to 32,768 tokens, with a 4,096-token fallback. Cloud providers use an application cap of 8,192. The app estimates input size from UTF-8 bytes, drops older conversation turns and lower-priority reference documents first, and marks truncated evidence as partial. Model requests are limited to two concurrent calls and 20 calls per minute per workspace, with a four-call process-wide concurrency cap.
 - For a focused answer, include a table, field, or business term in the question. Chat retrieves matching objects from the inspected snapshot and lists what it supplied to the model.
 - Select **Analyze full schema** after inspection to review the full catalog. A catalog that fits in one batch uses one model request. Larger catalogs use concise batch reviews and a synthesis pass. Progress appears in the browser and you can cancel the run. The report includes counts calculated from the inspected catalog and the model's interpretation, with unknowns called out.
 - Select **Export context** to download a Markdown file with the full catalog, including engine, objects, columns, relationships, and indexes. The latest completed analysis is included when available. Attach the file to another AI chat or include it with a development request. It may include schema defaults and internal names, so review it before sharing.

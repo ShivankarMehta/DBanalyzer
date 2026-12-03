@@ -277,7 +277,9 @@ func TestAnalysisRateLimitPreservesCompletedStep(t *testing.T) {
 		}
 		return usageTestResponse(http.StatusOK, `{"message":{"content":"Saved batch"}}`), nil
 	})}
-	err = state.runAnalysisJob(t.Context(), &entry, generateWith)
+	// The fixture represents a large-context model. This test isolates the provider rate-limit response.
+	ctx := context.WithValue(t.Context(), modelContextKey{}, maxAIContext)
+	err = state.runAnalysisJob(ctx, &entry, generateWith)
 	if err == nil || !strings.Contains(err.Error(), "HTTP 429") || calls != 2 {
 		t.Fatalf("unexpected rate limit handling: %d calls, %v", calls, err)
 	}

@@ -174,9 +174,10 @@ func draftConfigured(ctx context.Context, input reportDraftInput) (reportDraft, 
 	}
 	ctx = withOutputBudget(ctx, draftOutputTokens)
 	cacheKey := aiCacheKey(ctx, config, key, outputBudget(ctx), struct {
-		Input   reportDraftInput
-		Context []contextDocument
-	}{Input: input, Context: input.Context})
+		Input           reportDraftInput
+		Context         []contextDocument
+		PreviousRequest string
+	}{Input: input, Context: input.Context, PreviousRequest: input.PreviousRequest})
 	return reportDrafts.get(ctx, cacheKey, func() (reportDraft, error) {
 		return draftReport(ctx, input, func(ctx context.Context, messages []message) (string, error) {
 			return generateWith(ctx, config, key, messages)

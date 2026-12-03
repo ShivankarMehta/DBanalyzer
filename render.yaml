@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: database-analyzer-demo
+    name: database-analyzer
     runtime: go
     plan: free
     buildCommand: go build -trimpath -o database-analyzer .

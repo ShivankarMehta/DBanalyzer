@@ -1,6 +1,6 @@
 # Database Analyzer submission
 
-Database Analyzer is a local, read-only workspace for inspecting database schemas, reviewing queries, building reports, and checking source health and data quality.
+Database Analyzer helps teams explore unfamiliar databases and answer questions with AI. Data answers include the query results used to produce them. The public demo uses synthetic store data.
 
 ## Run the Windows release
 
@@ -12,11 +12,10 @@ If port 8765 is already in use, open PowerShell in the extracted directory, set 
 
 ## Reviewer walkthrough
 
-1. In **Connection**, inspect **SQLite demo · Store orders**.
-2. In **Schema**, expand **orders**, select **View details**, and open **Show relationships**.
-3. In **Reports**, select an example, inspect its generated command and estimated plan, and run the reviewed report. Try filtering the result or downloading CSV, JSON, or Excel.
-4. In **Data Quality**, select a table and field, choose a rule, and run the check.
-5. In **Chat**, try a schema count question for a local catalog answer. AI drafting and generated explanations require a configured model provider.
+1. In **Home → Try the store demo**, choose **Run the demo**. This runs a live read-only query for “Which customers placed the most orders?”
+2. Compare the answer with the result table and click a customer bar to see the orders behind it.
+3. In the Windows release, with Ollama running, choose **Ask local AI** to see its answer and the result rows it used. Set up the model through the first-visit prompt or **AI Settings**.
+4. As an optional demo, open **Document Analyzer** to index a text-based PDF in pgvector and ask a question with page evidence. This requires a pgvector destination and an installed Ollama embedding model.
 
 ## Evidence
 

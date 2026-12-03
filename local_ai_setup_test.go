@@ -34,7 +34,7 @@ func TestLocalSetupPullsOnlyMissingModel(t *testing.T) {
 			}
 			return &http.Response{StatusCode: code, Body: io.NopCloser(strings.NewReader(`{"status":"success"}`)), Header: make(http.Header)}, nil
 		})}
-		ready, err := setupLocalAI(context.Background())
+		ready, err := setupLocalAI(context.Background(), "")
 		if err != nil || ready["model"] != defaultLocalModel {
 			t.Fatalf("setup = %v, %v", ready, err)
 		}

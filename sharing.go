@@ -167,10 +167,19 @@ func sendShareMail(ctx context.Context, to, link string) error {
 	if config.Host == "" {
 		return errors.New("save SMTP email settings before sending")
 	}
+	message, err := shareEmailMessage(config.From, to, link)
+	if err != nil {
+		return err
+	}
+	return sendSMTPMessage(ctx, config, to, message)
+}
+
+func sendSMTPMessage(ctx context.Context, config shareMailSettings, to string, message []byte) error {
 	address := net.JoinHostPort(config.Host, strconv.Itoa(config.Port))
 	dialer := &net.Dialer{Timeout: 8 * time.Second}
 	tlsConfig := &tls.Config{ServerName: config.Host, MinVersion: tls.VersionTLS12}
 	var conn net.Conn
+	var err error
 	if config.Security == "tls" {
 		conn, err = (&tls.Dialer{NetDialer: dialer, Config: tlsConfig}).DialContext(ctx, "tcp", address)
 	} else {
@@ -200,10 +209,6 @@ func sendShareMail(ctx context.Context, to, link string) error {
 	}
 	if client.Mail(config.From) != nil || client.Rcpt(to) != nil {
 		return errors.New("SMTP rejected the sender or recipient")
-	}
-	message, err := shareEmailMessage(config.From, to, link)
-	if err != nil {
-		return err
 	}
 	writer, err := client.Data()
 	if err != nil {

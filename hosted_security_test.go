@@ -36,7 +36,9 @@ func TestRenderDemoBootstrap(t *testing.T) {
 		method, path, body string
 		status             int
 	}{
-		{http.MethodGet, "/", "", 200},
+		{http.MethodGet, "/", "", 303},
+		{http.MethodGet, "/login", "", 200},
+		{http.MethodGet, "/app", "", 200},
 		{http.MethodPost, "/inspect", `{"engine":"demo"}`, 200},
 		{http.MethodPost, "/inspect", `{"engine":"mysql"}`, 400},
 		{http.MethodPost, "/workspace", "{}", 403},
@@ -76,15 +78,18 @@ func TestHostedWorkspaceAccess(t *testing.T) {
 	assigned, other := workspace("Assigned"), workspace("Other")
 	token := strings.Repeat("ab", 32)
 	digest := sha256.Sum256([]byte(token))
+	corporateToken := strings.Repeat("ef", 32)
+	corporateDigest := sha256.Sum256([]byte(corporateToken))
 	policy := &hostedPolicy{origin: "https://db.example.test", accounts: map[string]hostedAccount{
 		"analyst": {PasswordSHA256: hex.EncodeToString(digest[:]), Workspaces: []string{assigned}},
+		"member":  {PasswordSHA256: hex.EncodeToString(corporateDigest[:]), Workspaces: []string{assigned}, Type: "corporate", Organization: "Example Company"},
 	}}
 	app := handlerWithPolicy("8806", policy, state)
-	request := func(method, path, password, workspaceID, body string) *httptest.ResponseRecorder {
+	requestAs := func(username, method, path, password, workspaceID, body string) *httptest.ResponseRecorder {
 		t.Helper()
 		r := httptest.NewRequest(method, policy.origin+path, strings.NewReader(body))
 		if password != "" {
-			r.SetBasicAuth("analyst", password)
+			r.SetBasicAuth(username, password)
 		}
 		r.Header.Set("X-Analyzer-Workspace", workspaceID)
 		r.Header.Set("Origin", policy.origin)
@@ -93,7 +98,10 @@ func TestHostedWorkspaceAccess(t *testing.T) {
 		app.ServeHTTP(w, r)
 		return w
 	}
-	if w := request(http.MethodGet, "/", "", "", ""); w.Code != 401 || w.Header().Get("WWW-Authenticate") == "" {
+	request := func(method, path, password, workspaceID, body string) *httptest.ResponseRecorder {
+		return requestAs("analyst", method, path, password, workspaceID, body)
+	}
+	if w := request(http.MethodGet, "/app", "", "", ""); w.Code != 401 || w.Header().Get("WWW-Authenticate") == "" {
 		t.Fatalf("unauthenticated page returned %d without a usable challenge", w.Code)
 	}
 	if w := request(http.MethodGet, "/workspace", strings.Repeat("cd", 32), assigned, ""); w.Code != 401 {
@@ -116,5 +124,29 @@ func TestHostedWorkspaceAccess(t *testing.T) {
 	}
 	if w := request(http.MethodPost, "/health-monitor", token, assigned, "{}"); w.Code != 403 {
 		t.Fatalf("unavailable hosted action returned %d", w.Code)
+	}
+	if w := request(http.MethodGet, "/account-profile", "", "", ""); w.Code != 401 {
+		t.Fatalf("anonymous profile returned %d", w.Code)
+	}
+	if w := requestAs("member", http.MethodGet, "/account-profile", token, assigned, ""); w.Code != 401 {
+		t.Fatalf("another account's credential returned %d", w.Code)
+	}
+	if w := request(http.MethodPost, "/account-profile", token, assigned, `{"display_name":"My profile","type":"corporate"}`); w.Code != 400 {
+		t.Fatalf("account type mutation returned %d", w.Code)
+	}
+	if w := request(http.MethodPost, "/account-profile", token, assigned, `{"display_name":"My profile"}`); w.Code != 200 {
+		t.Fatalf("profile update returned %d", w.Code)
+	}
+	for _, tc := range []struct{ username, token, displayName, kind, organization string }{
+		{"analyst", token, "My profile", "individual", ""},
+		{"member", corporateToken, "member", "corporate", "Example Company"},
+	} {
+		w := requestAs(tc.username, http.MethodGet, "/account-profile", tc.token, assigned, "")
+		var profile record
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &profile) != nil ||
+			profile["display_name"] != tc.displayName || profile["type"] != tc.kind || profile["organization"] != tc.organization ||
+			profile["password_sha256"] != nil {
+			t.Fatalf("unexpected signed-in profile: %s", w.Body.String())
+		}
 	}
 }

@@ -325,6 +325,158 @@ async function getJSON(path) {
   return result;
 }
 
+const demoRunButton = get("judge-demo-run");
+const demoAIButton = get("judge-demo-ai");
+let judgeDemoSnapshot;
+let judgeDrillRun = 0;
+
+demoRunButton.addEventListener("click", async () => {
+  const status = get("judge-demo-status");
+  const output = get("judge-demo-output");
+  demoRunButton.disabled = demoAIButton.disabled = true;
+  output.hidden = get("judge-demo-drill").hidden = true;
+  get("judge-demo-ai-output").hidden = true;
+  judgeDrillRun++;
+  judgeDemoSnapshot = undefined;
+  status.textContent = "Counting orders in the synthetic store database…";
+  try {
+    const source = { engine: "demo", config: {} };
+    const schema = await post("/inspect", source);
+    const input = { ...source, snapshot_id: schema.snapshot_id, table: "orders", group: "customer_id", operation: "count", chart: "bar", order: "value" };
+    const result = await post("/report", input);
+    const rows = result.rows.slice(0, 5);
+    if (!rows.length) throw new Error("The sample report returned no orders.");
+    judgeDemoSnapshot = schema.snapshot_id;
+    const topCount = rows[0][1];
+    get("judge-demo-answer").textContent = `The highest order count is ${topCount}. The chart shows five customers ranked by order count, including ties.`;
+    get("judge-demo-evidence").replaceChildren(reportResultTable({ headers: ["Customer ID", "Orders"], rows }));
+    const chart = get("judge-demo-chart");
+    chart.replaceChildren(...rows.map(([customer, count], index) => {
+      const button = node("button");
+      button.type = "button";
+      button.setAttribute("aria-pressed", "false");
+      const bar = node("meter");
+      bar.max = Number(topCount);
+      bar.value = Number(count);
+      bar.setAttribute("aria-hidden", "true");
+      button.append(node("span", `Customer ${customer}`), bar, node("strong", String(count)));
+      button.addEventListener("click", () => openJudgeDemoRecords(input, result.categories[index], customer, button));
+      return button;
+    }));
+    output.hidden = false;
+    status.textContent = "Live read-only query · Synthetic data";
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    demoRunButton.disabled = false;
+    demoAIButton.disabled = !judgeDemoSnapshot;
+  }
+});
+
+async function openJudgeDemoRecords(input, category, customer, selected) {
+  const run = ++judgeDrillRun;
+  const status = get("judge-demo-drill-status");
+  const records = get("judge-demo-records");
+  for (const button of get("judge-demo-chart").children) button.setAttribute("aria-pressed", String(button === selected));
+  get("judge-demo-drill").hidden = false;
+  get("judge-demo-drill-title").textContent = `Order records for customer ${customer}`;
+  records.replaceChildren();
+  status.textContent = "Loading the records behind this bar…";
+  try {
+    const result = await post("/dashboard-drill", { ...input, category });
+    if (run !== judgeDrillRun) return;
+    records.append(reportResultTable(result));
+    status.textContent = `${result.rows.length} contributing records${result.limited ? " · limited preview" : ""}.`;
+  } catch (error) {
+    if (run === judgeDrillRun) status.textContent = error.message;
+  }
+}
+
+demoAIButton.disabled = true;
+demoAIButton.addEventListener("click", async () => {
+  const status = get("judge-demo-status");
+  demoRunButton.disabled = demoAIButton.disabled = true;
+  status.textContent = "Asking the local Ollama model to analyze the store data…";
+  try {
+    const result = await post("/store-demo-explain", { snapshot_id: judgeDemoSnapshot });
+    if (!result.evidence?.rows.length) throw new Error(result.answer);
+    get("judge-demo-ai-answer").textContent = result.answer;
+    get("judge-demo-ai-evidence").replaceChildren(reportResultTable(result.evidence));
+    get("judge-demo-ai-output").hidden = false;
+    status.textContent = `Local AI answer · ${result.evidence.rows.length} result rows${result.evidence.limited ? " · limited preview" : ""}`;
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    demoRunButton.disabled = demoAIButton.disabled = false;
+  }
+});
+
+const documentUploadForm = get("document-upload-form");
+const documentQuestionForm = get("document-question-form");
+
+function documentDestination() {
+  const { model, tls, ...config } = Object.fromEntries(new FormData(documentUploadForm));
+  return { model: model.trim(), config: { ...config, tls: Boolean(tls) } };
+}
+
+documentUploadForm.addEventListener("submit", async event => {
+  event.preventDefault();
+  const status = get("document-upload-status");
+  const button = documentUploadForm.querySelector('button[type="submit"]');
+  const file = get("document-pdf").files[0];
+  if (!file || file.size > 64 * 1024 * 1024) {
+    status.textContent = "Choose a PDF up to 64 MiB.";
+    return;
+  }
+  const { config, model } = documentDestination();
+  const payload = new FormData();
+  payload.set("config", JSON.stringify(config));
+  payload.set("model", model);
+  payload.set("pdf", file);
+  button.disabled = true;
+  status.textContent = "Uploading and indexing. Large PDFs can take several minutes.";
+  try {
+    const response = await fetch("/document-upload", { method: "POST", headers: workspaceHeaders(), body: payload });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error);
+    documentQuestionForm.elements.id.value = result.id;
+    status.textContent = `Indexed ${result.chunks} text chunks. Document ID: ${result.id}`;
+    get("document-answer").hidden = true;
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+});
+
+documentQuestionForm.addEventListener("submit", async event => {
+  event.preventDefault();
+  const status = get("document-question-status");
+  const button = documentQuestionForm.querySelector('button[type="submit"]');
+  const answer = get("document-answer");
+  for (const input of documentUploadForm.querySelectorAll('input:not([type="file"])')) {
+    if (!input.reportValidity()) {
+      status.textContent = "Enter the pgvector connection settings and embedding model first.";
+      return;
+    }
+  }
+  button.disabled = true;
+  answer.hidden = true;
+  status.textContent = "Finding relevant pages and preparing an answer…";
+  try {
+    const result = await post("/document-question", { ...documentDestination(), ...Object.fromEntries(new FormData(documentQuestionForm)) });
+    const excerpts = node("ul");
+    for (const excerpt of result.excerpts) excerpts.append(node("li", `Page ${excerpt.page}: ${excerpt.text}`));
+    answer.replaceChildren(node("h3", "Answer"), node("p", result.answer), node("h4", "Retrieved excerpts"), excerpts);
+    answer.hidden = false;
+    status.textContent = "";
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+});
+
 async function loadScaleResults() {
   const summary = get("scale-summary");
   const report = get("scale-results");
@@ -421,30 +573,60 @@ function renderAiSettings(settings) {
   updateAiFields();
 }
 
-async function loadAiSettings() {
+const localAiWelcome = get("local-ai-welcome");
+const localAiForm = get("local-ai-welcome-form");
+const localAiConfigure = get("local-ai-configure");
+const localAiModelField = get("local-ai-model-field");
+const localAiSetupButton = get("setup-local-ai");
+const localAiPreference = "analyzer-local-ai-welcome-seen";
+
+async function loadAiSettings({ offerSetup = false } = {}) {
   try {
-    renderAiSettings(await getJSON("/ai-settings"));
+    const settings = await getJSON("/ai-settings");
+    renderAiSettings(settings);
+    localAiSetupButton.hidden = !settings.local_setup_available;
+    demoAIButton.hidden = !settings.local_setup_available;
+    for (const element of document.querySelectorAll("[data-local-document]")) {
+      element.hidden = !settings.local_setup_available;
+    }
+    localAiConfigure.hidden = !settings.can_save;
+    localAiModelField.hidden = !settings.can_save || localAiConfigure.getAttribute("aria-expanded") !== "true";
+    localAiForm.elements.model.disabled = !settings.can_save;
+    if (offerSetup && settings.local_setup_available && !localStorage.getItem(localAiPreference)) {
+      localAiWelcome.showModal();
+    }
   } catch (error) {
     get("ai-status").textContent = error.message;
   }
 }
 
-get("setup-local-ai").addEventListener("click", async (event) => {
-  const button = event.currentTarget;
-  const status = get("local-ai-setup-status");
+localAiSetupButton.addEventListener("click", () => localAiWelcome.showModal());
+get("local-ai-skip").addEventListener("click", () => localAiWelcome.close());
+localAiWelcome.addEventListener("close", () => localStorage.setItem(localAiPreference, "1"));
+localAiConfigure.addEventListener("click", () => {
+  localAiModelField.hidden = !localAiModelField.hidden;
+  localAiConfigure.setAttribute("aria-expanded", String(!localAiModelField.hidden));
+  if (!localAiModelField.hidden) localAiForm.elements.model.focus();
+});
+localAiForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const button = localAiForm.querySelector('button[type="submit"]');
+  const status = get("local-ai-welcome-status");
   const download = get("download-ollama");
   button.disabled = true;
   download.hidden = true;
   status.textContent = "Checking Ollama. The first model download may take several minutes.";
   try {
-    const result = await post("/local-ai-setup", {});
+    const model = localAiModelField.hidden ? "" : localAiForm.elements.model.value.trim();
+    const result = await post("/local-ai-setup", { model });
     if (result.needs_ollama) {
       download.hidden = false;
-      status.textContent = "Install or start Ollama on this computer, then press Set up local AI again.";
+      status.textContent = "Install or start Ollama on this computer, then choose Set up model again.";
       return;
     }
     await loadAiSettings();
     status.textContent = result.model + " is ready in Ollama.";
+    get("local-ai-skip").textContent = "Done";
   } catch (error) {
     status.textContent = error.message;
   } finally {
@@ -520,7 +702,9 @@ function updateEngine() {
   const connector = connectors.find((item) => item.id === engine.value);
   renderConnectorFields(get("connection-fields"), connector);
   const scope = get("connection-capability");
-  scope.textContent = connector?.mode === "metadata"
+  scope.textContent = connector?.id === "pgvector"
+    ? "Enter the PostgreSQL host, database, schema, and read-only credentials for your project. Then open Explore tables to see vector columns and indexes."
+    : connector?.mode === "metadata"
     ? "Read-only metadata inspection. Open Explore tables to see available objects."
     : connector?.mode === "compatible"
       ? "Uses the " + (connector.driver === "mysql" ? "MySQL" : "PostgreSQL") + " driver. Use schema inspection and read-only queries where supported."
@@ -627,6 +811,8 @@ const connectorCardDetails = {
   elasticsearch: { site: "https://www.elastic.co/elasticsearch", docs: "https://www.elastic.co/docs/", logo: "/engine-elasticsearch.png", description: "List Elasticsearch indices through its HTTP API." },
   opensearch: { site: "https://opensearch.org", docs: "https://docs.opensearch.org/", logo: "/engine-opensearch.webp", description: "List OpenSearch indices through its HTTP API." },
   qdrant: { site: "https://qdrant.tech", docs: "https://qdrant.tech/documentation/", logo: "/engine-qdrant.png", description: "List Qdrant collections through its HTTP API." },
+  chroma: { site: "https://www.trychroma.com/", docs: "https://api.trychroma.com/docs/", description: "Browse collections in a Chroma tenant and database." },
+  turbopuffer: { site: "https://turbopuffer.com/", docs: "https://turbopuffer.com/docs/namespaces", description: "Browse vector namespaces in a Turbopuffer region." },
   weaviate: { site: "https://weaviate.io", docs: "https://docs.weaviate.io/weaviate", logo: "/engine-weaviate.ico", description: "Inspect Weaviate collections through its HTTP API." },
   prometheus: { site: "https://prometheus.io", docs: "https://prometheus.io/docs/", logo: "/engine-prometheus.svg", description: "List Prometheus metric names through its HTTP API." },
 };
@@ -647,15 +833,18 @@ function renderConnectorCards() {
     for (const connector of items) {
       const details = connectorCardDetails[connector.id];
       const card = node("li");
-      const mark = node("a");
-      mark.className = "engine-mark";
-      mark.href = details.site;
-      mark.setAttribute("aria-label", connector.label + " website");
-      const logo = node("img");
-      logo.src = details.logo;
-      logo.alt = "";
-      logo.loading = "lazy";
-      mark.append(logo);
+      if (details.logo) {
+        const mark = node("a");
+        mark.className = "engine-mark";
+        mark.href = details.site;
+        mark.setAttribute("aria-label", connector.label + " website");
+        const logo = node("img");
+        logo.src = details.logo;
+        logo.alt = "";
+        logo.loading = "lazy";
+        mark.append(logo);
+        card.append(mark);
+      }
 
       const mode = connectorModeLabel(connector);
       const docs = node("a", "Documentation ↗");
@@ -672,7 +861,7 @@ function renderConnectorCards() {
       const actions = node("div");
       actions.className = "engine-actions";
       actions.append(docs, configure);
-      card.append(mark, node("h5", connector.label));
+      card.append(node("h5", connector.label));
       if (mode) card.append(node("small", mode, "engine-capability"));
       card.append(node("p", details.description), actions);
       grid.append(card);
@@ -797,6 +986,14 @@ function resetTableRows(message = "Select a table to see its rows.") {
 
 get("refresh-table-rows").addEventListener("click", () => showTablePage(tableBrowsePage));
 
+function vectorType(type) {
+  return /(?:^|\.)(vector|halfvec|sparsevec)(?:\((\d+)\))?$/i.exec(type ?? "");
+}
+
+function vectorIndexes(object) {
+  return object.indexes.filter(index => ["hnsw", "ivfflat"].includes(index.method));
+}
+
 function showObject(object) {
   resetTableRows();
   get("object-title").textContent = object.name;
@@ -846,6 +1043,20 @@ function showObject(object) {
     details.append(node("p", object.sample_count == null
       ? "Document sampling was skipped."
       : `Field types observed in ${object.sample_count} sampled documents.`));
+  }
+  if (schema.engine === "postgresql") {
+    const columns = object.fields.flatMap(field => {
+      const type = vectorType(field.type);
+      return type ? [`${field.name} · ${type[1]}${type[2] ? ` · ${type[2]} dimensions` : ""}`] : [];
+    });
+    const indexes = vectorIndexes(object).map(index => `${index.name} · ${index.method.toUpperCase()}`);
+    if (columns.length || indexes.length) {
+      const vectorInfo = node("div", undefined, "feature-block");
+      const entries = node("ul");
+      entries.append(...[...columns, ...indexes].map(entry => node("li", entry)));
+      vectorInfo.append(node("h3", "Vector columns and indexes"), entries);
+      details.append(vectorInfo);
+    }
   }
   const table = node("table");
   const header = table.createTHead().insertRow();
@@ -897,10 +1108,11 @@ function updateSchemaSearch() {
 
 function visibleObjects() {
   const filter = get("search").value.trim().toLowerCase();
-  if (!filter) return schema.objects;
-  return schema.objects.filter((object) =>
-    object.name.toLowerCase().includes(filter) ||
-    object.fields.some((field) => field.name.toLowerCase().includes(filter)));
+  const vectorOnly = get("vector-objects-only").checked;
+  return schema.objects.filter(object =>
+    (!vectorOnly || object.fields.some(field => vectorType(field.type)) || vectorIndexes(object).length > 0) &&
+    (!filter || object.name.toLowerCase().includes(filter) ||
+      object.fields.some(field => field.name.toLowerCase().includes(filter) || String(field.type ?? "").toLowerCase().includes(filter))));
 }
 
 function renderTree() {
@@ -999,6 +1211,9 @@ function applySchema(catalog, source) {
   get("home-schema-summary").hidden = false;
   updateChatMode();
   get("search").value = "";
+  get("vector-objects-only").checked = false;
+  get("vector-filter").hidden = schema.engine !== "postgresql" ||
+    !schema.objects.some(object => object.fields.some(field => vectorType(field.type)) || vectorIndexes(object).length > 0);
   get("search").disabled = get("export").disabled = get("prompt").disabled =
     question.querySelector("button").disabled = false;
   get("object-title").textContent = "Schema details";
@@ -1025,9 +1240,12 @@ connection.addEventListener("submit", (event) => {
 });
 engine.addEventListener("change", updateEngine);
 get("search").addEventListener("input", updateSchemaSearch);
+get("vector-objects-only").addEventListener("change", updateSchemaSearch);
 get("schema-previous").addEventListener("click", () => { schemaPage--; renderTree(); });
 get("schema-next").addEventListener("click", () => { schemaPage++; renderTree(); });
 const chatSections = [
+  { id: "data", label: "Data Analysis", description: "Ask about connected data. The local Ollama model analyzes the results of a read-only report.",
+    starters: (table) => [`What patterns stand out in ${table}?`, `Which categories have the most records in ${table}?`] },
   { id: "schema", label: "Schema Explorer", description: "Understand fields, keys, constraints, and data types.",
     starters: (table) => [`What fields are available in ${table}?`, `Explain the keys and constraints on ${table}.`] },
   { id: "relationships", label: "Relationships", description: "Trace declared relationships and understand join keys and cardinality.",
@@ -1061,10 +1279,16 @@ function renderChatThread() {
   prompt.disabled = question.querySelector("button").disabled = !schema || thread.pending;
   for (const starter of get("chat-starters").children) starter.disabled = prompt.disabled;
   get("chat-status").textContent = thread.status;
-  get("messages").replaceChildren(...thread.messages.map(({ speaker, content, used }) => {
+  get("messages").replaceChildren(...thread.messages.map(({ speaker, content, used, evidence }) => {
     const item = node("div", undefined, "message");
     item.append(node("strong", speaker), document.createTextNode(content));
     if (used?.length) item.append(node("small", `Schema consulted: ${used.join(", ")}`, "schema-used"));
+    if (evidence?.rows.length) {
+      const results = node("div", undefined, "table-wrap");
+      results.append(reportResultTable(evidence));
+      item.append(node("strong", evidence.title), results,
+        node("small", `${evidence.rows.length} result rows${evidence.limited ? " · limited preview" : ""}`, "schema-used"));
+    }
     return item;
   }));
 }
@@ -1078,8 +1302,8 @@ function updateChatMode() {
   get("mode-description").textContent = section.description;
   const prompt = get("prompt");
   prompt.placeholder = "Ask a question or choose a starter above";
-  prompt.maxLength = draft ? 2000 : 4000;
-  question.querySelector("button").textContent = draft ? "Draft" : "Ask";
+  prompt.maxLength = draft || chatMode === "data" ? 2000 : 4000;
+  question.querySelector("button").textContent = draft ? "Draft" : chatMode === "data" ? "Analyze data" : "Ask";
   get("chat-starters").replaceChildren(...starters.map((text) => {
     const button = node("button", text);
     button.type = "button";
@@ -1260,17 +1484,23 @@ question.addEventListener("submit", async (event) => {
   const mode = chatMode;
   const thread = currentChatThread();
   if (thread.pending) return;
+  if (mode === "data" && (!reportSource || !schema.snapshot_id)) {
+    thread.status = "Connect and inspect a database before analyzing its data.";
+    renderChatThread();
+    return;
+  }
   thread.pending = true;
   thread.status = "Preparing an answer…";
   renderChatThread();
   try {
-    const { answer, used_objects: used, local } = await post("/chat", {
+    const request = mode === "data" ? { ...reportSource, snapshot_id: schema.snapshot_id, question: value } : {
       snapshot_id: schema.snapshot_id, question: value, mode,
       history: thread.messages.slice(-4).map(({ role, content }) => ({ role, content })),
-    });
+    };
+    const { answer, used_objects: used, local, evidence } = await post(mode === "data" ? "/chat-data" : "/chat", request);
     const label = local ? "Catalog facts" : chatSections.find((section) => section.id === mode).label;
     thread.messages.push({ role: "user", speaker: "You", content: value },
-      { role: "assistant", speaker: label, content: answer, used });
+      { role: "assistant", speaker: label, content: answer, used, evidence });
     thread.draft = "";
     thread.status = "";
   } catch (error) {
@@ -1285,7 +1515,12 @@ question.addEventListener("submit", async (event) => {
 });
 
 renderDemoChartPreviews();
-loadAiSettings();
+const dashboardScaleSummary = get("home-scale-summary-title").closest("section").cloneNode(true);
+dashboardScaleSummary.classList.replace("product-section", "workspace-card");
+dashboardScaleSummary.setAttribute("aria-labelledby", "dashboard-scale-summary-title");
+dashboardScaleSummary.querySelector("h3").id = "dashboard-scale-summary-title";
+get("dashboard-scale-summary").replaceWith(dashboardScaleSummary);
+loadAiSettings({ offerSetup: true });
 loadConnectors();
 restoreExport();
 
@@ -1391,6 +1626,9 @@ async function loadLocalWorkspaces(preferredProfile = "") {
       return;
     }
     localProfileForm.hidden = localWorkspaceForm.hidden = Boolean(directory.managed);
+    get("workspace-access-guide").textContent = directory.managed
+      ? "Choose from the workspaces assigned to this account."
+      : "Create a local profile to record who created a workspace. Each workspace has its own AI settings and database context.";
     const owners = new Map(directory.profiles.map(profile => [profile.id, profile.name]));
     const option = (value, name) => {
       const entry = node("option", name);

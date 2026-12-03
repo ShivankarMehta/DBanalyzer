@@ -15,7 +15,7 @@ self.addEventListener("fetch", event => {
   const request = event.request;
   const url = new URL(request.url);
   if (request.method !== "GET" || request.mode !== "navigate" ||
-      url.origin !== self.location.origin || url.pathname !== "/") return;
+      url.origin !== self.location.origin || !["/", "/login", "/app"].includes(url.pathname)) return;
   event.respondWith(fetch(request).catch(async () => {
     const cache = await caches.open(cacheName);
     return await cache.match(offlinePage) ?? Response.error();

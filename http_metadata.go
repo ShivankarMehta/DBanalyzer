@@ -16,6 +16,7 @@ import (
 var metadataPorts = map[string]string{
 	"couchdb": "5984", "couchbase": "18091", "elasticsearch": "9200", "opensearch": "9200",
 	"qdrant": "6333", "weaviate": "8080", "prometheus": "9090",
+	"chroma": "8000", "turbopuffer": "443",
 }
 
 func httpMetadataConnector(id, label, category string) connector {
@@ -25,16 +26,32 @@ func httpMetadataConnector(id, label, category string) connector {
 		secret = "Password or encoded Elasticsearch API key"
 	case "qdrant":
 		secret = "Qdrant API key"
+	case "chroma":
+		secret = "Chroma API token"
+	case "turbopuffer":
+		secret = "Turbopuffer API key"
 	}
 	fields := []connectionField{
 		{Name: "host", Label: "Host", Required: true},
 		{Name: "port", Label: "HTTP API port", Type: "number", Default: metadataPorts[id], Required: true},
 		{Name: "tls", Label: "Use verified HTTPS", Type: "checkbox", Default: "on"},
 	}
-	if id != "qdrant" {
+	switch id {
+	case "chroma":
+		fields = append(fields,
+			connectionField{Name: "namespace", Label: "Tenant", Default: "default_tenant", Required: true},
+			connectionField{Name: "database", Label: "Database", Default: "default_database", Required: true})
+	case "turbopuffer":
+		fields = append(fields, connectionField{Name: "database", Label: "Project label for this workspace", Required: true})
+	case "qdrant":
+	default:
 		fields = append(fields, connectionField{Name: "user", Label: "Basic authentication user (optional)"})
 	}
-	fields = append(fields, connectionField{Name: "password", Label: secret + " (optional)", Type: "password"})
+	required := id == "turbopuffer"
+	if !required {
+		secret += " (optional)"
+	}
+	fields = append(fields, connectionField{Name: "password", Label: secret, Type: "password", Required: required})
 	return connector{ID: id, Label: label, Mode: "metadata", Category: category, Fields: fields, inspect: inspectHTTPMetadata}
 }
 
@@ -69,6 +86,19 @@ func inspectHTTPMetadata(ctx context.Context, input inspection) (string, []objec
 		endpoint.Path = "/collections"
 	case "weaviate":
 		endpoint.Path = "/v1/schema"
+	case "chroma":
+		for _, part := range []string{config.Namespace, config.Database} {
+			if strings.TrimSpace(part) == "" || part == "." || part == ".." || strings.ContainsAny(part, "/\\") {
+				return "", nil, errors.New("enter a valid Chroma tenant and database")
+			}
+		}
+		endpoint.Path = "/api/v2/tenants/" + config.Namespace + "/databases/" + config.Database + "/collections"
+		endpoint.RawQuery = "limit=500"
+	case "turbopuffer":
+		if config.Password == "" || strings.TrimSpace(config.Database) == "" {
+			return "", nil, errors.New("enter a Turbopuffer project label and API key")
+		}
+		endpoint.Path, endpoint.RawQuery = "/v1/namespaces", "page_size=500"
 	case "prometheus":
 		endpoint.Path, endpoint.RawQuery = "/api/v1/label/__name__/values", "limit=501"
 	default:
@@ -79,7 +109,7 @@ func inspectHTTPMetadata(ctx context.Context, input inspection) (string, []objec
 		return "", nil, err
 	}
 	request.Header.Set("Accept", "application/json")
-	if config.User != "" {
+	if config.User != "" && input.Engine != "chroma" && input.Engine != "turbopuffer" {
 		request.SetBasicAuth(config.User, config.Password)
 	} else if config.Password != "" {
 		switch input.Engine {
@@ -87,6 +117,8 @@ func inspectHTTPMetadata(ctx context.Context, input inspection) (string, []objec
 			request.Header.Set("Authorization", "ApiKey "+config.Password)
 		case "qdrant":
 			request.Header.Set("api-key", config.Password)
+		case "chroma":
+			request.Header.Set("x-chroma-token", config.Password)
 		default:
 			request.Header.Set("Authorization", "Bearer "+config.Password)
 		}
@@ -105,6 +137,12 @@ func inspectHTTPMetadata(ctx context.Context, input inspection) (string, []objec
 		return "", nil, errors.New("metadata response exceeded the preview limit")
 	}
 	objects, err := decodeHTTPMetadata(input.Engine, data)
+	if input.Engine == "chroma" {
+		return address + "/" + config.Namespace + "/" + config.Database, objects, err
+	}
+	if input.Engine == "turbopuffer" {
+		return config.Database, objects, err
+	}
 	return address, objects, err
 }
 
@@ -166,6 +204,27 @@ func decodeHTTPMetadata(engine string, data []byte) ([]object, error) {
 		}
 		for _, collection := range payload.Classes {
 			names = append(names, collection.Class)
+		}
+	case "chroma":
+		kind = "vector collection"
+		var collections []struct{ Name string }
+		if err := json.Unmarshal(data, &collections); err != nil {
+			return nil, err
+		}
+		for _, collection := range collections {
+			names = append(names, collection.Name)
+		}
+	case "turbopuffer":
+		kind = "vector namespace"
+		var payload struct{ Namespaces []struct{ ID string } }
+		if err := json.Unmarshal(data, &payload); err != nil {
+			return nil, err
+		}
+		if payload.Namespaces == nil {
+			return nil, errors.New("missing namespace metadata")
+		}
+		for _, namespace := range payload.Namespaces {
+			names = append(names, namespace.ID)
 		}
 	case "prometheus":
 		kind = "metric"

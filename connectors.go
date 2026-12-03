@@ -80,6 +80,8 @@ var connectors = append([]connector{
 	httpMetadataConnector("opensearch", "OpenSearch", "Search / analytics"),
 	httpMetadataConnector("qdrant", "Qdrant", "Vector"),
 	httpMetadataConnector("weaviate", "Weaviate", "Vector"),
+	httpMetadataConnector("chroma", "Chroma", "Vector"),
+	httpMetadataConnector("turbopuffer", "Turbopuffer", "Vector"),
 	httpMetadataConnector("prometheus", "Prometheus", "Time-series"),
 	{ID: "mongodb", Label: "MongoDB", Category: "Document / NoSQL", Fields: []connectionField{
 		{Name: "uri", Label: "Read-only MongoDB connection URI", Type: "password", Required: true},

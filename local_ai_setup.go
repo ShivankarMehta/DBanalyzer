@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 )
@@ -30,7 +31,7 @@ func localModelRequest(ctx context.Context, path, model string) (*http.Response,
 	return ollamaSetupClient.Do(request)
 }
 
-func setupLocalAI(ctx context.Context) (record, error) {
+func setupLocalAI(ctx context.Context, requestedModel string) (record, error) {
 	if !localSetupLock.TryLock() {
 		return nil, errors.New("a local model setup is already running")
 	}
@@ -42,6 +43,12 @@ func setupLocalAI(ctx context.Context) (record, error) {
 	model := defaultLocalModel
 	if settings.Provider == "ollama" && settings.Model != "" {
 		model = settings.Model
+	}
+	if requestedModel = strings.TrimSpace(requestedModel); requestedModel != "" && requestedModel != model {
+		if !settings.CanSave {
+			return nil, errors.New("the local model is managed by the analyzer startup settings")
+		}
+		model = requestedModel
 	}
 	if !modelPattern.MatchString(model) {
 		return nil, errors.New("choose a valid Ollama model in AI settings")

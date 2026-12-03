@@ -12,6 +12,7 @@ var metrics struct {
 	poolWaits, poolWaitNS, queries, queryNS, queryErrors, canceled, rows                   atomic.Int64
 	providerRequests, providerInputTokens, providerOutputTokens, jobRetries, peakHeapBytes atomic.Int64
 	aiCacheHits, aiLocalAnswers, aiBudgetBlocks, aiCheckpointHits                          atomic.Int64
+	aiPromptBlocks, aiRateBlocks, aiEstimatedTokens                                        atomic.Int64
 }
 
 var durationBounds = [...]time.Duration{10 * time.Millisecond, 50 * time.Millisecond, 100 * time.Millisecond, 250 * time.Millisecond, time.Second, 5 * time.Second, 15 * time.Second, 60 * time.Second}
@@ -62,5 +63,7 @@ func metricsSnapshot() record {
 		"report_duration_buckets": buckets,
 		"ai_cache_hits":           metrics.aiCacheHits.Load(), "ai_local_answers": metrics.aiLocalAnswers.Load(),
 		"ai_budget_blocks": metrics.aiBudgetBlocks.Load(), "ai_checkpoint_hits": metrics.aiCheckpointHits.Load(),
+		"ai_prompt_blocks": metrics.aiPromptBlocks.Load(), "ai_rate_blocks": metrics.aiRateBlocks.Load(),
+		"ai_estimated_input_tokens": metrics.aiEstimatedTokens.Load(),
 	}
 }

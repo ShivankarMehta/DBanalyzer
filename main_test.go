@@ -42,8 +42,20 @@ func TestSQLiteFileInspection(t *testing.T) {
 func TestHTTPDemoAndOrigin(t *testing.T) {
 	const origin = "http://127.0.0.1:8765"
 	h := handler("8765")
+	entry := httptest.NewRecorder()
+	h.ServeHTTP(entry, httptest.NewRequest(http.MethodGet, origin+"/", nil))
+	if entry.Code != 303 || entry.Header().Get("Location") != "/login" {
+		t.Fatalf("entry page did not redirect to login: %d", entry.Code)
+	}
+	login := httptest.NewRecorder()
+	h.ServeHTTP(login, httptest.NewRequest(http.MethodGet, origin+"/login", nil))
+	for _, label := range []string{"Create an account", "Sign in with email", "Continue with Google", "Corporate single sign-on", "Sign in with an access token", "Continue as guest"} {
+		if login.Code != 200 || !strings.Contains(login.Body.String(), label) {
+			t.Fatalf("login page is missing %q", label)
+		}
+	}
 	page := httptest.NewRecorder()
-	h.ServeHTTP(page, httptest.NewRequest(http.MethodGet, origin+"/", nil))
+	h.ServeHTTP(page, httptest.NewRequest(http.MethodGet, origin+"/app", nil))
 	if page.Code != 200 || !strings.Contains(page.Body.String(), "AI settings") {
 		t.Fatalf("could not load UI: %d", page.Code)
 	}

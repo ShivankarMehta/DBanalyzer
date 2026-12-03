@@ -4,6 +4,7 @@ import (
 	"context"
 	"embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"log"
@@ -97,20 +98,115 @@ func handlerWithPolicy(address string, policy *hostedPolicy, states ...*appState
 			return
 		}
 		var account hostedAccount
+		var username string
 		if policy != nil {
 			w.Header().Set("X-Analyzer-Hosted", "1")
+		}
+		if r.Method == http.MethodGet && r.URL.Path == "/" {
+			http.Redirect(w, r, "/login", http.StatusSeeOther)
+			return
+		}
+		if r.Method == http.MethodGet {
+			if name, ok := strings.CutPrefix(r.URL.Path, "/tour/"); ok && len(name) == 6 && strings.HasSuffix(name, ".jpg") &&
+				name[0] >= '0' && name[0] <= '9' && name[1] >= '0' && name[1] <= '9' {
+				http.ServeFileFS(w, r, web, "tour/"+name)
+				return
+			}
+			switch r.URL.Path {
+			case "/login.css", "/login-theme.js", "/login-tour.js",
+				"/app-icon-192.png", "/product-dashboard.webp", "/product-dashboard-light.webp":
+				http.ServeFileFS(w, r, web, strings.TrimPrefix(r.URL.Path, "/"))
+				return
+			}
+		}
+		if r.URL.Path == "/login" && (policy == nil || policy.publicDemo) {
+			if r.Method != http.MethodGet {
+				fail(http.StatusMethodNotAllowed, "Method not allowed.")
+				return
+			}
+			renderHostedLogin(w, hostedLoginOptions{Guest: true, Demo: policy != nil})
+			return
+		}
+		if policy != nil {
+			if policy.serveHostedEmail(w, r, state, origin(r.Header.Get("Origin"))) {
+				return
+			}
+			if policy.serveOIDC(w, r, origin(r.Header.Get("Origin"))) {
+				return
+			}
 			var authenticated bool
-			account, authenticated = policy.authenticate(r)
+			username, account, authenticated = policy.authenticate(r)
+			if !authenticated && policy.email != nil && state != nil && policy.oidc != nil {
+				if emailUser := policy.oidc.username(r); strings.HasPrefix(emailUser, "email/") {
+					if emailAccount, err := state.emailAccount(r.Context(), emailUser); err == nil {
+						username, account, authenticated = emailUser, emailAccount, true
+					}
+				}
+			}
 			if !authenticated {
+				if r.Method == http.MethodGet && r.URL.Path == "/login" {
+					options := hostedLoginOptions{Email: policy.email != nil, Token: policy.hasAccessTokens()}
+					if policy.oidc != nil {
+						options.Google, options.Provider = policy.oidc.google, policy.oidc.config.ClientID != ""
+					}
+					renderHostedLogin(w, options)
+					return
+				}
+				if r.Method == http.MethodGet && r.URL.Path == "/app" && policy.oidc != nil {
+					http.Redirect(w, r, "/login", http.StatusSeeOther)
+					return
+				}
 				w.Header().Set("WWW-Authenticate", `Basic realm="Database Analyzer", charset="UTF-8"`)
 				fail(http.StatusUnauthorized, "Sign in to Database Analyzer.")
+				return
+			}
+			if r.Method == http.MethodGet && r.URL.Path == "/auth/token" {
+				if policy.oidc != nil {
+					policy.oidc.issueSession(w, r, username, time.Now().Add(time.Hour))
+				} else {
+					http.Redirect(w, r, "/app", http.StatusSeeOther)
+				}
+				return
+			}
+			if r.URL.Path == "/login" {
+				if state == nil {
+					fail(503, "Account settings are unavailable.")
+					return
+				}
+				message := ""
+				if r.Method == http.MethodPost {
+					if !origin(r.Header.Get("Origin")) {
+						fail(403, "Invalid profile request.")
+						return
+					}
+					r.Body = http.MaxBytesReader(w, r.Body, 4096)
+					if err := r.ParseForm(); err != nil {
+						fail(400, "Invalid account settings.")
+						return
+					}
+					if err := state.saveAccountDisplayName(r.Context(), username, r.PostForm.Get("display_name")); err != nil {
+						message = err.Error()
+					} else {
+						message = "Display name saved."
+					}
+				} else if r.Method != http.MethodGet {
+					fail(http.StatusMethodNotAllowed, "Method not allowed.")
+					return
+				}
+				profile, err := state.accountProfile(r.Context(), username, account)
+				if err != nil {
+					fail(500, err.Error())
+					return
+				}
+				renderHostedLogin(w, hostedLoginOptions{Profile: profile, Message: message,
+					CanSignOut: policy.oidc != nil && policy.oidc.username(r) == username})
 				return
 			}
 			if r.Method == http.MethodPost && (!hostedWriteRoute(r.URL.Path) || (policy.publicDemo && !publicDemoPost(r.URL.Path))) {
 				fail(403, "This action is unavailable in hosted mode.")
 				return
 			}
-			if r.Method == http.MethodGet && r.URL.Path != "/" && r.URL.Path != "/shared" && !hostedReadRoute(r.URL.Path) {
+			if r.Method == http.MethodGet && r.URL.Path != "/app" && r.URL.Path != "/shared" && !hostedReadRoute(r.URL.Path) {
 				info, err := fs.Stat(web, strings.TrimPrefix(r.URL.Path, "/"))
 				if err != nil || !info.Mode().IsRegular() {
 					fail(404, "Page not found.")
@@ -179,6 +275,26 @@ func handlerWithPolicy(address string, policy *hostedPolicy, states ...*appState
 				return
 			}
 			switch r.URL.Path {
+			case "/account-profile":
+				if policy == nil {
+					reply(200, record{"mode": "local"})
+					return
+				}
+				if policy.publicDemo {
+					reply(200, record{"mode": "demo"})
+					return
+				}
+				if state == nil {
+					fail(503, "Account settings are unavailable.")
+					return
+				}
+				profile, err := state.accountProfile(r.Context(), username, account)
+				if err != nil {
+					fail(500, err.Error())
+					return
+				}
+				profile["can_sign_out"] = policy.oidc != nil && policy.oidc.username(r) == username
+				reply(200, profile)
 			case "/transfer-runs":
 				if state == nil {
 					fail(503, "Transfer history is unavailable.")
@@ -284,6 +400,7 @@ func handlerWithPolicy(address string, policy *hostedPolicy, states ...*appState
 					fail(400, err.Error())
 					return
 				}
+				settings.LocalSetupAvailable = policy == nil
 				reply(200, settings)
 			case "/local-workspaces":
 				if state == nil {
@@ -311,7 +428,9 @@ func handlerWithPolicy(address string, policy *hostedPolicy, states ...*appState
 					}
 					reply(200, available)
 				}
-			case "/", "/app.js", "/reports.js", "/health.js", "/workspace.js", "/dashboard.js", "/financial.js", "/quality.js", "/business.js", "/sharing.js", "/runner.js", "/transfer.js", "/share-view.js", "/style.css", "/database-art.webp", "/schema-art.webp", "/database-logo.webp",
+			case "/app":
+				http.ServeFileFS(w, r, web, "index.html")
+			case "/app.js", "/reports.js", "/health.js", "/workspace.js", "/dashboard.js", "/financial.js", "/quality.js", "/business.js", "/sharing.js", "/runner.js", "/transfer.js", "/share-view.js", "/style.css", "/database-art.webp", "/schema-art.webp", "/database-logo.webp",
 				"/product-dashboard.webp", "/product-dashboard-light.webp", "/engine-sqlite.gif", "/engine-mysql.png", "/engine-postgresql.png", "/engine-mongodb.ico", "/engine-redis.png", "/engine-valkey.png",
 				"/home-reports.webp", "/home-quality.webp", "/home-dashboards.webp", "/home-health.webp",
 				"/home-connections-light.webp", "/home-relationships-light.webp", "/home-reports-light.webp", "/home-quality-light.webp", "/home-dashboards-light.webp", "/home-health-light.webp",
@@ -327,6 +446,9 @@ func handlerWithPolicy(address string, policy *hostedPolicy, states ...*appState
 			case "/app.webmanifest":
 				w.Header().Set("Content-Type", "application/manifest+json")
 				http.FileServer(http.FS(web)).ServeHTTP(w, r)
+			case "/sqlite-scale-benchmark.json":
+				w.Header().Set("Content-Type", "application/json")
+				http.FileServer(http.FS(web)).ServeHTTP(w, r)
 			case "/pwa.js", "/service-worker.js", "/offline.html", "/app-icon-192.png", "/app-icon-512.png", "/database-assistant.webp":
 				http.FileServer(http.FS(web)).ServeHTTP(w, r)
 			default:
@@ -334,7 +456,9 @@ func handlerWithPolicy(address string, policy *hostedPolicy, states ...*appState
 			}
 			return
 		}
-		if r.Method != http.MethodPost || !origin(r.Header.Get("Origin")) || r.Header.Get("Content-Type") != "application/json" {
+		contentType := r.Header.Get("Content-Type")
+		multipartPDF := r.URL.Path == "/document-upload" && strings.HasPrefix(contentType, "multipart/form-data;")
+		if r.Method != http.MethodPost || !origin(r.Header.Get("Origin")) || (contentType != "application/json" && !multipartPDF) {
 			fail(403, "Request must come from the local app.")
 			return
 		}
@@ -342,6 +466,45 @@ func handlerWithPolicy(address string, policy *hostedPolicy, states ...*appState
 		var result any
 		var err error
 		switch r.URL.Path {
+		case "/account-profile":
+			if policy == nil || policy.publicDemo || state == nil {
+				fail(403, "Sign in to an authenticated hosted workspace to edit your profile.")
+				return
+			}
+			var input struct {
+				DisplayName string `json:"display_name"`
+			}
+			body.DisallowUnknownFields()
+			if body.Decode(&input) != nil {
+				fail(400, "Invalid account settings.")
+				return
+			}
+			if err = state.saveAccountDisplayName(r.Context(), username, input.DisplayName); err == nil {
+				var profile record
+				profile, err = state.accountProfile(r.Context(), username, account)
+				if err == nil {
+					profile["can_sign_out"] = policy.oidc != nil && policy.oidc.username(r) == username
+					result = profile
+				}
+			}
+		case "/document-upload":
+			if !multipartPDF {
+				fail(400, "Choose a PDF upload.")
+				return
+			}
+			_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(5 * time.Minute))
+			ctx, cancel := context.WithTimeout(r.Context(), 30*time.Minute)
+			defer cancel()
+			result, err = uploadDocument(w, r.WithContext(ctx))
+		case "/document-question":
+			var input documentQuestion
+			if body.Decode(&input) != nil {
+				fail(400, "Invalid document question.")
+				return
+			}
+			ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
+			defer cancel()
+			result, err = analyzeDocument(ctx, input)
 		case "/transfer-tables", "/transfer-preview", "/transfer-runs":
 			var input transferRequest
 			if state == nil || body.Decode(&input) != nil {
@@ -729,7 +892,49 @@ func handlerWithPolicy(address string, policy *hostedPolicy, states ...*appState
 			}
 			result, err = saveScopedAISettings(r.Context(), input)
 		case "/local-ai-setup":
-			result, err = setupLocalAI(r.Context())
+			var input struct {
+				Model string `json:"model"`
+			}
+			if body.Decode(&input) != nil {
+				fail(400, "Invalid local AI setup request.")
+				return
+			}
+			result, err = setupLocalAI(r.Context(), input.Model)
+		case "/store-demo-explain":
+			var input struct {
+				Snapshot string `json:"snapshot_id"`
+			}
+			if state == nil || body.Decode(&input) != nil {
+				fail(400, "Invalid store demo request.")
+				return
+			}
+			ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
+			defer cancel()
+			result, err = explainStoreDemo(ctx, state, input.Snapshot)
+		case "/chat-data":
+			var input dataChatInput
+			if state == nil || body.Decode(&input) != nil {
+				fail(400, "Invalid data analysis request.")
+				return
+			}
+			config, key, credentialsErr := selectedCredentialsFor(r.Context())
+			if credentialsErr != nil || config.Provider != "ollama" {
+				fail(400, "Choose a local Ollama model in AI Settings to analyze database results.")
+				return
+			}
+			release, limitErr := dataChatGate.take(currentWorkspace(r.Context()).id, time.Now())
+			if limitErr != nil {
+				metrics.aiRateBlocks.Add(1)
+				err = limitErr
+				break
+			}
+			defer release()
+			ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
+			defer cancel()
+			ctx = context.WithValue(ctx, modelContextKey{}, configuredAIContext(ctx, config))
+			result, err = state.analyzeDataQuestion(ctx, input, func(ctx context.Context, messages []message) (string, error) {
+				return generateWith(ctx, config, key, messages)
+			})
 		case "/chat":
 			var input chatInput
 			if body.Decode(&input) != nil {
@@ -788,6 +993,11 @@ func handlerWithPolicy(address string, policy *hostedPolicy, states ...*appState
 			result, err = complete(r.Context(), input)
 		default:
 			fail(404, "Endpoint not found.")
+			return
+		}
+		if errors.Is(err, errAIRateLimited) {
+			w.Header().Set("Retry-After", "60")
+			fail(http.StatusTooManyRequests, err.Error())
 			return
 		}
 		if err != nil {

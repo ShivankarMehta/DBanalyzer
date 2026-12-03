@@ -31,6 +31,7 @@
       <button id="open-command-palette" type="button" aria-label="Open command palette"><span class="header-search-icon" aria-hidden="true"></span><span>Search</span><kbd>Ctrl K</kbd></button>
       <button id="open-notifications" type="button" aria-label="Notifications" aria-haspopup="dialog"><span class="notification-bell" aria-hidden="true"></span><span class="notification-label">Notifications</span><span id="notification-count" hidden aria-hidden="true"></span></button>
       <button id="download-app" type="button" aria-label="Download app" title="Download app"><span aria-hidden="true">↓</span><span class="download-app-label">Download app</span></button>
+      <a id="header-account" href="/login">Account</a>
       <button id="theme-toggle" type="button" aria-label="Switch to dark mode" title="Switch to dark mode">
         <svg class="theme-moon" aria-hidden="true" viewBox="0 0 24 24"><path d="M20.9 13.3A9 9 0 0 1 10.7 3.1 9 9 0 1 0 20.9 13.3Z"/></svg>
         <svg class="theme-sun" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4m0-14.2-1.4 1.4M6.3 17.7l-1.4 1.4"/></svg>
@@ -46,6 +47,22 @@
       <li><strong>Safari on Mac</strong> · Choose <strong>File → Add to Dock</strong>.</li>
     </ul>
     <p>Workspace and database tools require the Database Analyzer service to be running.</p>
+  </dialog>
+  <dialog id="local-ai-welcome" aria-labelledby="local-ai-welcome-title">
+    <h2 id="local-ai-welcome-title">Set up local AI</h2>
+    <p>Use Ollama to ask questions about your database. Setup checks for the model and downloads it if needed.</p>
+    <form id="local-ai-welcome-form">
+      <label id="local-ai-model-field" hidden>Ollama model ID
+        <input name="model" maxlength="150" placeholder="Leave blank to use the default">
+      </label>
+      <div class="report-actions">
+        <button class="workspace-connections" type="submit">Set up model</button>
+        <button id="local-ai-configure" type="button" aria-controls="local-ai-model-field" aria-expanded="false" hidden>Choose a model</button>
+        <button id="local-ai-skip" type="button">Skip for now</button>
+      </div>
+      <p id="local-ai-welcome-status" role="status"></p>
+      <a id="download-ollama" href="https://ollama.com/download" target="_blank" rel="noopener noreferrer" hidden>Download Ollama</a>
+    </form>
   </dialog>
   <dialog id="notification-inbox" aria-labelledby="notification-title">
     <div class="heading"><h2 id="notification-title">Notifications</h2><form method="dialog"><button>Close</button></form></div>
@@ -86,6 +103,7 @@
       <button type="button" role="tab" id="tab-transfer" data-tool="transfer" aria-selected="false" aria-controls="panel-transfer" tabindex="-1">Data Transfer</button>
       <button type="button" role="tab" id="tab-chat" data-tool="ai" aria-selected="false" aria-controls="panel-chat" tabindex="-1" hidden>Database Assistant</button>
       <button type="button" role="tab" id="tab-advisor" data-tool="ai" aria-selected="false" aria-controls="panel-advisor" tabindex="-1">Database Advisor</button>
+      <button type="button" role="tab" id="tab-documents" data-tool="ai" data-local-document aria-selected="false" aria-controls="panel-documents" tabindex="-1" hidden>Document Analyzer</button>
       </div>
       <div class="nav-group" role="presentation">
       <span class="nav-caption" aria-hidden="true">Data &amp; reporting</span>
@@ -149,6 +167,47 @@
           </button>
         </div>
       </section>
+      <section class="product-section judge-demo" aria-labelledby="judge-demo-title">
+        <h3 id="judge-demo-title">Try the store demo</h3>
+        <p>Ask which customers placed the most orders, see the counts, then open the records behind a bar.</p>
+        <div class="report-actions">
+          <button id="judge-demo-run" type="button" class="workspace-connections">Run the demo</button>
+          <button id="judge-demo-ai" type="button" hidden>Ask local AI</button>
+        </div>
+        <p id="judge-demo-status" role="status"></p>
+        <div id="judge-demo-output" hidden>
+          <p id="judge-demo-answer"></p>
+          <div class="judge-demo-grid">
+            <div><h4>Orders by customer</h4><div id="judge-demo-chart"></div></div>
+            <div><h4>Query results</h4><div id="judge-demo-evidence" class="table-wrap"></div></div>
+          </div>
+          <div id="judge-demo-drill" hidden>
+            <h4 id="judge-demo-drill-title"></h4>
+            <p id="judge-demo-drill-status" role="status"></p>
+            <div id="judge-demo-records" class="table-wrap"></div>
+          </div>
+          <div id="judge-demo-ai-output" hidden>
+            <h4>Local AI answer</h4>
+            <p id="judge-demo-ai-answer"></p>
+            <div id="judge-demo-ai-evidence" class="table-wrap"></div>
+          </div>
+        </div>
+      </section>
+      <section class="product-section scale-summary" aria-labelledby="home-scale-summary-title">
+        <div class="heading">
+          <div>
+            <h3 id="home-scale-summary-title">Tested with 1 million rows</h3>
+            <p>Synthetic SQLite dataset · Measured December 3, 2026</p>
+          </div>
+          <a href="/sqlite-scale-benchmark.json" download>Download benchmark results</a>
+        </div>
+        <dl class="scale-summary-grid">
+          <div><dt>Schema objects</dt><dd>252</dd><dd class="scale-note">Verified the final page and ran a full-table data-quality check.</dd></div>
+          <div><dt>Concurrent HTTP reports</dt><dd>16 of 16 passed</dd><dd class="scale-note">9.6 seconds p95 response time.</dd></div>
+          <div><dt>Sustained benchmark</dt><dd>80 reports</dd><dd class="scale-note">16 workers, zero query errors, and 22.5 seconds p95.</dd></div>
+          <div><dt>Background Excel export</dt><dd>10,000 rows</dd><dd class="scale-note">Export completed during the benchmark workflow.</dd></div>
+        </dl>
+      </section>
       <section class="product-section home-analytics" aria-labelledby="home-analytics-title">
         <div class="heading">
           <div>
@@ -184,6 +243,16 @@
             <span>Monitor database health <span aria-hidden="true">→</span></span>
           </button>
         </div>
+      </section>
+      <section class="product-section security-overview" aria-labelledby="home-security-title">
+        <h3 id="home-security-title" tabindex="-1">Security and data handling</h3>
+        <dl class="scale-summary-grid">
+          <div><dt>Read-only AI analysis</dt><dd>Validated query plans</dd><dd class="scale-note">AI proposes a structured report. The server checks it against the inspected schema before running a read-only query.</dd></div>
+          <div><dt>Prompt-injection safeguards</dt><dd>Untrusted data stays separate</dd><dd class="scale-note">Database values, document excerpts, and conversation history are treated as reference data.</dd></div>
+          <div><dt>Limits on AI requests</dt><dd>Bounded context and evidence</dd><dd class="scale-note">Separate input and response budgets, timeouts, and workspace request limits. Answers flag partial previews.</dd></div>
+          <div><dt>Hosted access</dt><dd>Synthetic data in the public demo</dd><dd class="scale-note">The public demo restricts custom connections and writes. Authenticated hosting checks workspace membership.</dd></div>
+        </dl>
+        <p class="scale-note">Data Analysis uses your local Ollama endpoint. Disable cloud features in Ollama when working with sensitive data.</p>
       </section>
       <section class="product-section" aria-labelledby="user-workflows-title">
         <h3 id="user-workflows-title">Find a workflow for your role</h3>
@@ -264,6 +333,20 @@
       <section class="product-section" aria-labelledby="product-features-title">
         <div class="heading"><h3 id="product-features-title">Tool workflows</h3></div>
         <ul class="product-grid feature-grid">
+          <li data-tool="ai" data-local-document hidden>
+            <h4>Analyze large PDFs</h4>
+            <ol class="tool-flow"><li>Upload a text-based PDF up to 64 MiB.</li><li>Index its text and embeddings in your pgvector database.</li><li>Ask questions and check the cited pages.</li></ol>
+            <button type="button" data-workspace-target="tab-documents">Open Document Analyzer</button>
+          </li>
+          <li data-tool="schema">
+            <h4>Explore a vector database</h4>
+            <ol class="tool-flow" role="list">
+              <li>Choose pgvector and enter your read-only PostgreSQL connection settings.</li>
+              <li>Inspect the database, then open Explore tables and select Show only vector objects.</li>
+              <li>Open a table to see its vector dimensions and index methods.</li>
+            </ol>
+            <button type="button" data-workspace-target="tab-connection" data-connector-choice="pgvector">Set up pgvector</button>
+          </li>
           <li data-tool="transfer">
             <h4>Data Transfer</h4>
             <ol class="tool-flow" role="list"><li>Connect two MySQL databases.</li><li>Map tables and review a sample.</li><li>Confirm the copy and track each table in transfer history.</li></ol>
@@ -355,8 +438,7 @@
     </section>
     <section id="panel-local-workspaces" data-tool="workspace" role="tabpanel" aria-labelledby="tab-local-workspaces" hidden>
       <h2>Workspaces</h2>
-      <p class="section-guide">Create a local profile, then use it to create a workspace with its own AI settings and database context.</p>
-      <p class="section-guide">Profiles record who created a workspace on this installation. They use the same local app access.</p>
+      <p class="section-guide" id="workspace-access-guide">Each workspace has its own AI settings and database context.</p>
       <div class="workspace-card demo-preview">
         <label>Active workspace <select id="local-workspace-picker"><option value="">Default workspace</option></select></label>
         <p id="local-workspace-owner"></p>
@@ -394,7 +476,7 @@
           </div>
         </div>
         <div class="database-art-frame" aria-hidden="true">
-          <img class="database-art" src="/database-art.webp" width="960" height="540" alt="">
+          <img class="database-art" src="/home-connections-light.webp" data-dark-src="/database-art.webp" width="768" height="512" alt="">
         </div>
       </div>
       <div class="connection-grid">
@@ -410,7 +492,7 @@
       <div class="workspace-card catalog-preview" id="catalog-preview" hidden>
         <div class="heading catalog-heading">
           <div><h3>Schema overview</h3><span id="catalog-engine"></span></div>
-          <img class="schema-art" src="/schema-art.webp" width="640" height="360" loading="lazy" alt="">
+          <img class="schema-art" src="/home-relationships-light.webp" data-dark-src="/schema-art.webp" width="768" height="512" loading="lazy" alt="">
         </div>
         <dl class="catalog-stats">
           <div><dt>Objects</dt><dd id="catalog-object-count"></dd></div>
@@ -436,6 +518,7 @@
           <img src="/home-relationships-light.webp" data-dark-src="/schema-art.webp" width="768" height="512" loading="lazy" alt="">
         </div>
         <input id="search" type="search" aria-label="Filter schema by object or field" placeholder="Filter schema objects and fields" disabled>
+        <label id="vector-filter" class="check" hidden><input id="vector-objects-only" type="checkbox"> Show only vector objects</label>
         <div id="tree"></div>
         <div id="schema-pages" class="report-actions">
           <button id="schema-previous" type="button" disabled>Previous</button><span id="schema-page-status" role="status"></span><button id="schema-next" type="button" disabled>Next</button>
@@ -504,10 +587,8 @@
           <h3 id="local-ai-setup-title">Set up local AI</h3>
           <p>Use Ollama on this computer. Setup downloads the model if needed and selects it for this workspace.</p>
           <div class="report-actions">
-            <button id="setup-local-ai" type="button">Set up local AI</button>
-            <a id="download-ollama" href="https://ollama.com/download" target="_blank" rel="noopener noreferrer" hidden>Download Ollama</a>
+            <button id="setup-local-ai" type="button" hidden>Open local AI setup</button>
           </div>
-          <p id="local-ai-setup-status" role="status"></p>
         </section>
         <section class="workspace-card demo-preview" aria-labelledby="database-context-title">
           <h3 id="database-context-title">Database Context</h3>
@@ -866,6 +947,19 @@
         <img src="/home-dashboards-light.webp" data-dark-src="/home-dashboards.webp" width="768" height="512" loading="lazy" alt="">
       </div>
       <section class="workspace-card demo-preview" data-demo-preview="dashboards" aria-label="Demo dashboard"></section>
+      <div id="dashboard-scale-summary"></div>
+      <section class="workspace-card" aria-labelledby="vector-dashboard-workflow">
+        <h3 id="vector-dashboard-workflow">Report on a vector database</h3>
+        <ol class="tool-flow" role="list">
+          <li>Set up a pgvector connection and inspect the schema.</li>
+          <li>In Explore tables, select Show only vector objects and open a table.</li>
+          <li>Build and save a report using fields such as dates or categories, then add it to a dashboard.</li>
+        </ol>
+        <div class="report-actions">
+          <button type="button" data-workspace-target="tab-connection" data-connector-choice="pgvector">Set up pgvector</button>
+          <button type="button" data-workspace-target="tab-schema">Explore tables</button>
+        </div>
+      </section>
       <div id="financial-dashboard-builder" class="financial-panel" hidden>
         <h3>Draft a financial dashboard with AI</h3>
         <form id="financial-draft-form">
@@ -985,6 +1079,7 @@
         </div>
       </section>
       <section id="panel-chat" data-tool="ai" role="tabpanel" aria-labelledby="tab-chat" hidden>
+        <button type="button" data-workspace-target="tab-home" data-workspace-focus="home-security-title">How AI handles your data</button>
         <h2>Database Assistant</h2>
         <section class="workspace-card demo-preview" data-demo-preview="chat" aria-label="Demo answer"></section>
         <p class="section-guide">Choose a topic, then type a question or use a starter.</p>
@@ -1002,6 +1097,40 @@
         <p id="chat-status" role="status"></p>
         </div>
       </section>
+    <section id="panel-documents" data-tool="ai" role="tabpanel" aria-labelledby="tab-documents" hidden>
+      <h2>Document Analyzer</h2>
+      <p>Upload a text-based PDF up to 64 MiB, 1,500 pages, and 5,000 text chunks. Extracted text and embeddings are stored in your pgvector database. Run OCR first for scanned PDFs.</p>
+      <div class="settings-grid">
+        <form id="document-upload-form" class="workspace-card">
+          <h3>1. Configure and index</h3>
+          <p>Use a PostgreSQL database with pgvector installed and an account that can create and write the index table. Install the embedding model in Ollama first.</p>
+          <div class="report-fields">
+            <label>Host <input name="host" required></label>
+            <label>Port <input name="port" type="number" min="1" max="65535" value="5432" required></label>
+            <label>Database <input name="database" required></label>
+            <label>Schema <input name="namespace" value="public" required></label>
+            <label>Database user <input name="user" required></label>
+            <label>Password <input name="password" type="password" autocomplete="off"></label>
+          </div>
+          <label class="check"><input name="tls" type="checkbox" checked> Require verified TLS</label>
+          <label>Ollama embedding model <input id="document-embedding-model" name="model" value="nomic-embed-text" maxlength="150" required></label>
+          <label>PDF file <input id="document-pdf" type="file" accept=".pdf,application/pdf" required></label>
+          <button type="submit">Upload and index PDF</button>
+          <p id="document-upload-status" role="status"></p>
+        </form>
+        <div>
+          <form id="document-question-form" class="workspace-card">
+            <h3>2. Ask about the PDF</h3>
+            <p>Use the same destination and embedding model. Keep the document ID to reopen it later.</p>
+            <label>Document ID <input name="id" maxlength="64" required></label>
+            <label>Question <textarea name="question" maxlength="1000" rows="3" required></textarea></label>
+            <button type="submit">Ask about document</button>
+            <p id="document-question-status" role="status"></p>
+          </form>
+          <section id="document-answer" class="workspace-card" aria-label="Document answer" hidden></section>
+        </div>
+      </div>
+    </section>
     <section id="panel-advisor" data-tool="ai" role="tabpanel" aria-labelledby="tab-advisor" hidden>
       <div class="heading">
         <h2>Database Advisor</h2>

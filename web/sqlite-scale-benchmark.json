@@ -1,0 +1,50 @@
+{
+  "engines": [
+    {
+      "engine": "sqlite",
+      "verified_rows": 1000000,
+      "catalog_objects": 252,
+      "inspect_ms": 25.7819,
+      "index_ms": 63.7216,
+      "retrieval_p95_ms": 1.5969,
+      "report_p50_ms": 8555.1234,
+      "report_p95_ms": 22506.67,
+      "report_runs": 80,
+      "export_ms": 155.9903,
+      "export_rows": 10000,
+      "export_bytes": 275569
+    }
+  ],
+  "measured_at": "2026-12-03T11:34:55+09:00",
+  "metrics": {
+    "ai_budget_blocks": 0,
+    "ai_cache_hits": 0,
+    "ai_checkpoint_hits": 0,
+    "ai_local_answers": 0,
+    "canceled_queries": 0,
+    "job_retries": 0,
+    "peak_sampled_heap_bytes": 7888920,
+    "pool_wait_ms": 800429,
+    "pool_waits": 79,
+    "provider_input_tokens": 0,
+    "provider_output_tokens": 0,
+    "provider_requests": 0,
+    "report_duration_buckets": {
+      "100ms": 1,
+      "10ms": 0,
+      "15s": 54,
+      "1m0s": 17,
+      "1s": 1,
+      "250ms": 1,
+      "50ms": 0,
+      "5s": 8,
+      "\u003e60s": 0
+    },
+    "report_queries": 82,
+    "report_query_errors": 0,
+    "report_query_ms": 864411,
+    "rows_returned": 10649
+  },
+  "rounds": 5,
+  "workers": 16
+}

@@ -96,19 +96,19 @@ func seedDemoSQLite(ctx context.Context, db *sql.DB, engine string) error {
 		return err
 	}
 	defer tx.Rollback()
-	script, volume, relations := storeDemoSQL, storeVolumeSQL, storeRelationshipsSQL
+	script, volume, relations, complexity := storeDemoSQL, storeVolumeSQL, storeRelationshipsSQL, storeComplexitySQL
 	switch engine {
 	case "demo-mysql":
-		script, volume, relations = inventoryDemoSQL, inventoryVolumeSQL, inventoryRelationshipsSQL
+		script, volume, relations, complexity = inventoryDemoSQL, inventoryVolumeSQL, inventoryRelationshipsSQL, inventoryComplexitySQL
 	case "demo-postgresql":
-		script, volume, relations = subscriptionDemoSQL, subscriptionVolumeSQL, subscriptionRelationshipsSQL
+		script, volume, relations, complexity = subscriptionDemoSQL, subscriptionVolumeSQL, subscriptionRelationshipsSQL, subscriptionComplexitySQL
 	case "demo-mongodb":
-		script, volume, relations = "", eventVolumeSQL, ""
+		script, volume, relations, complexity = "", eventVolumeSQL, "", eventComplexitySQL
 		if err := seedDemoDocuments(ctx, tx); err != nil {
 			return err
 		}
 	}
-	if _, err := tx.ExecContext(ctx, script+demoSequenceSQL+volume+relations+"DROP TABLE temp.demo_sequence;"); err != nil {
+	if _, err := tx.ExecContext(ctx, script+demoSequenceSQL+volume+relations+complexity+"DROP TABLE temp.demo_sequence;"); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -124,8 +124,8 @@ const storeDemoSQL = `
    CREATE INDEX orders_customer ON orders(customer_id);
    CREATE VIEW order_totals AS SELECT order_id, SUM(quantity * price_cents) AS total_cents
     FROM order_items JOIN products ON products.id = product_id GROUP BY order_id;
-   INSERT INTO customers VALUES (1,'North'),(2,'Central'),(3,'West');
-   INSERT INTO products VALUES (1,'Notebook',500),(2,'Pen',200),(3,'Folder',350);
+   INSERT INTO customers VALUES (1,'Northwind Trading'),(2,'Central Supply Co'),(3,'West Harbor Retail');
+   INSERT INTO products VALUES (1,'Harbor Notebook A5',500),(2,'Metro Gel Pen',200),(3,'Archive Folder Letter',350);
    INSERT INTO orders VALUES (1,1,'2026-01-01'),(2,2,'2026-01-02'),(3,1,'2026-01-03'),(4,3,'2026-01-03');
    INSERT INTO order_items VALUES (1,1,4),(1,2,8),(2,3,10),(3,2,6),(4,1,2);`
 

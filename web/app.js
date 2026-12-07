@@ -382,7 +382,7 @@ const demoAIButton = get("judge-demo-ai");
 let judgeDemoSnapshot;
 let judgeDrillRun = 0;
 const storeDemoSource = { engine: "demo", config: {} };
-const storeDemoPlan = { table: "orders", group: "customer_id", operation: "count", chart: "bar", order: "value" };
+const storeDemoPlan = { table: "customer_order_counts", group: "customer_name", measure: "order_count", operation: "sum", chart: "bar", order: "value" };
 let judgeQualityRun = 0;
 
 document.addEventListener("DOMContentLoaded", () => {
@@ -599,8 +599,8 @@ demoRunButton.addEventListener("click", async () => {
     if (!rows.length) throw new Error("The sample report returned no orders.");
     judgeDemoSnapshot = schema.snapshot_id;
     const topCount = rows[0][1];
-    get("judge-demo-answer").textContent = `The highest order count is ${topCount}. The chart shows five customers ranked by order count, including ties.`;
-    get("judge-demo-evidence").replaceChildren(reportResultTable({ headers: ["Customer ID", "Orders"], rows }));
+    get("judge-demo-answer").textContent = `${rows[0][0]} leads with ${topCount} orders. The chart ranks five named accounts from the complex store fixture (regions, segments, and seasonal order volume).`;
+    get("judge-demo-evidence").replaceChildren(reportResultTable({ headers: ["Customer", "Orders"], rows }));
     const chart = get("judge-demo-chart");
     chart.replaceChildren(...rows.map(([customer, count], index) => {
       const button = node("button");
@@ -610,12 +610,12 @@ demoRunButton.addEventListener("click", async () => {
       bar.max = Number(topCount);
       bar.value = Number(count);
       bar.setAttribute("aria-hidden", "true");
-      button.append(node("span", `Customer ${customer}`), bar, node("strong", String(count)));
+      button.append(node("span", String(customer)), bar, node("strong", String(count)));
       button.addEventListener("click", () => openJudgeDemoRecords(input, result.categories[index], customer, button));
       return button;
     }));
     output.hidden = false;
-    status.textContent = "Live read-only query · Synthetic data";
+    status.textContent = "Live read-only query · Complex synthetic store data";
   } catch (error) {
     status.textContent = error.message;
   } finally {
@@ -630,7 +630,7 @@ async function openJudgeDemoRecords(input, category, customer, selected) {
   const records = get("judge-demo-records");
   for (const button of get("judge-demo-chart").children) button.setAttribute("aria-pressed", String(button === selected));
   get("judge-demo-drill").hidden = false;
-  get("judge-demo-drill-title").textContent = `Order records for customer ${customer}`;
+  get("judge-demo-drill-title").textContent = `Contributing rows for ${customer}`;
   records.replaceChildren();
   status.textContent = "Loading the records behind this bar…";
   try {

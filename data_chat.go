@@ -23,7 +23,7 @@ func explainStoreDemo(ctx context.Context, state *appState, snapshot string) (re
 	input := reportInput{
 		inspection: inspection{Engine: "demo"},
 		Snapshot:   snapshot,
-		reportPlan: reportPlan{Table: "orders", Group: "customer_id", Operation: "count", Chart: "bar", Order: "value"},
+		reportPlan: reportPlan{Table: "customer_order_counts", Group: "customer_name", Measure: "order_count", Operation: "sum", Chart: "bar", Order: "value"},
 	}
 	if snapshot == "" {
 		return nil, errors.New("run the store demo first")
@@ -44,7 +44,7 @@ func explainStoreDemo(ctx context.Context, state *appState, snapshot string) (re
 		return nil, err
 	}
 	answer, err := generateWith(withOutputBudget(ctx, 256), config, key, []message{
-		{Role: "system", Content: "Explain the ranked results of a read-only store database query in two sentences. Each row contains customer ID and order count. State the highest count and mention ties if present. The rows show only the first five customers. Do not claim they are all the customers with the highest count."},
+		{Role: "system", Content: "Explain the ranked results of a read-only store database query in two sentences. Each row contains a customer account name and order count from a complex synthetic fixture with regions and seasonal volume. State the leading account and highest count, and mention ties if present. The rows show only the first five accounts. Do not claim they are all accounts with the highest count."},
 		{Role: "user", Content: string(evidence)},
 	})
 	return record{"answer": answer, "evidence": record{"headers": report.Headers, "rows": report.Rows, "limited": report.Limited}}, err

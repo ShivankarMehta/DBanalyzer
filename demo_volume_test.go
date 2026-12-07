@@ -11,7 +11,7 @@ func TestBuiltInDemoVolume(t *testing.T) {
 		{"demo", "order_items", 13338},
 		{"demo-mysql", "inventory_movements", 10006},
 		{"demo-postgresql", "invoices", 10006},
-		{"demo-mongodb", "events", 10007},
+		{"demo-mongodb", "events", 10008},
 	}
 	for _, fixture := range fixtures {
 		t.Run(fixture.engine+"/"+fixture.table, func(t *testing.T) {

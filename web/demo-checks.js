@@ -2,7 +2,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const store = { engine: "demo", config: {} };
   const subscriptions = { engine: "demo-postgresql", config: {} };
   const inventory = { engine: "demo-mysql", config: {} };
-  const reportPlan = { table: "orders", group: "customer_id", operation: "count", chart: "bar", order: "value" };
+  const reportPlan = { table: "customer_order_counts", group: "customer_name", measure: "order_count", operation: "sum", chart: "bar", order: "value" };
   const paymentPlan = { table: "invoices", group: "billing_month", measure: "amount_cents", operation: "sum", chart: "step", order: "category", unit: "cents" };
 
   const table = (title, headers, rows) => demoPreviewTable(title, headers, rows);

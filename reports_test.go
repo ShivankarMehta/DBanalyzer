@@ -86,7 +86,7 @@ func TestBuiltInExamplesProduceCharts(t *testing.T) {
 		"demo":            {"order_items", 35},
 		"demo-mysql":      {"inventory_movements", 3},
 		"demo-postgresql": {"monthly_revenue", 28},
-		"demo-mongodb":    {"events", 3},
+		"demo-mongodb":    {"events", 6},
 	}
 	for engine, want := range expected {
 		t.Run(engine, func(t *testing.T) {
@@ -114,7 +114,7 @@ func TestBuiltInExamplesProduceCharts(t *testing.T) {
 				if report.SQL != command.SQL || report.Mongosh != command.Mongosh {
 					t.Fatal("preview and report commands differ")
 				}
-				if engine == "demo-mongodb" && (!strings.HasPrefix(command.Mongosh, `db.getCollection("events").aggregate([`) ||
+				if engine == "demo-mongodb" && (!strings.HasPrefix(command.Mongosh, `db.getCollection("`+example.Plan.Table+`").aggregate([`) ||
 					!strings.Contains(command.Mongosh, `"$limit": 501`)) {
 					t.Fatalf("expected formatted mongosh command: %s", command.Mongosh)
 				}

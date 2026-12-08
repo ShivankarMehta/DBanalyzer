@@ -10,8 +10,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/go-sql-driver/mysql"
 )
 
 func (s *appState) previewTransfer(ctx context.Context, request transferRequest) (record, error) {
@@ -137,10 +135,11 @@ func (s *appState) runTransfer(parent context.Context, entry transferRun, source
 	ctx, cancel := context.WithTimeout(parent, 4*time.Hour)
 	defer cancel()
 	var runErr error
-	if _, err := target.ExecContext(ctx, `SET SESSION sql_mode = CONCAT_WS(',', NULLIF(@@SESSION.sql_mode,''), 'STRICT_ALL_TABLES', 'NO_AUTO_VALUE_ON_ZERO'),
-		SESSION foreign_key_checks = 1, SESSION unique_checks = 1`); err != nil {
-		runErr = transferSQLFailure("Could not set the destination SQL write mode", err)
+	engine := "mysql"
+	if len(plans) > 0 && plans[0].Engine != "" {
+		engine = plans[0].Engine
 	}
+	runErr = transferPrepareDestination(ctx, engine, target)
 	for i, plan := range plans {
 		if runErr != nil {
 			break
@@ -181,25 +180,21 @@ func (s *appState) runTransfer(parent context.Context, entry transferRun, source
 }
 
 func transferCursorValue(column transferColumn, value []byte) (any, error) {
-	switch column.DataType {
-	case "tinyint", "smallint", "mediumint", "int", "bigint", "year":
-		if strings.Contains(column.Type, "unsigned") || column.DataType == "year" {
-			return strconv.ParseUint(string(value), 10, 64)
-		}
-		return strconv.ParseInt(string(value), 10, 64)
-	default:
-		return value, nil
-	}
+	return transferCursorValueFor("mysql", column, value)
 }
 
 func copyTransferTable(ctx context.Context, source, target *sql.Conn, plan transferPlan, cutoff string, table *transferTableStatus, progress func() error) error {
+	engine := plan.Engine
+	if engine == "" {
+		engine = "mysql"
+	}
 	columns, err := transferColumns(plan)
 	if err != nil {
 		return err
 	}
-	targetColumns := transferQuoted(columns)
-	params := strings.TrimSuffix(strings.Repeat("?,", len(columns)), ",")
-	insert := "INSERT INTO " + transferQuote(plan.Mapping.Destination) + " (" + strings.Join(targetColumns, ",") + ") VALUES (" + params + ")"
+	targetColumns := transferQuotedFor(engine, columns)
+	insert := "INSERT INTO " + transferQualifiedTable(engine, plan.DestinationConfig, plan.Mapping.Destination) +
+		" (" + strings.Join(targetColumns, ",") + ") VALUES (" + transferParams(engine, len(columns)) + ")"
 	positions := map[string]int{}
 	for i, name := range columns {
 		positions[name] = i
@@ -208,7 +203,11 @@ func copyTransferTable(ctx context.Context, source, target *sql.Conn, plan trans
 	for _, column := range plan.Source.Columns {
 		columnMetadata[column.Name] = column
 	}
-	read, err := source.BeginTx(ctx, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
+	readOpts := &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead}
+	if engine == "sqlserver" {
+		readOpts.Isolation = sql.LevelReadCommitted
+	}
+	read, err := source.BeginTx(ctx, readOpts)
 	if err != nil {
 		return transferSQLFailure("Could not open a consistent source snapshot", err)
 	}
@@ -225,7 +224,7 @@ func copyTransferTable(ctx context.Context, source, target *sql.Conn, plan trans
 			sourceRows := table.Copied + table.Skipped
 			table.SourceRows = &sourceRows
 			var destinationRows int64
-			if err := target.QueryRowContext(ctx, "SELECT COUNT(*) FROM "+transferQuote(plan.Mapping.Destination)).Scan(&destinationRows); err != nil {
+			if err := target.QueryRowContext(ctx, "SELECT COUNT(*) FROM "+transferQualifiedTable(engine, plan.DestinationConfig, plan.Mapping.Destination)).Scan(&destinationRows); err != nil {
 				table.VerificationError = "Destination count could not be read."
 			} else {
 				table.TargetRows = &destinationRows
@@ -236,12 +235,12 @@ func copyTransferTable(ctx context.Context, source, target *sql.Conn, plan trans
 		last := batch[len(batch)-1]
 		cursor = make([]any, len(plan.Source.Key))
 		for i, name := range plan.Source.Key {
-			cursor[i], err = transferCursorValue(columnMetadata[name], last[positions[name]].([]byte))
+			cursor[i], err = transferCursorValueFor(engine, columnMetadata[name], last[positions[name]].([]byte))
 			if err != nil {
 				return errors.New("could not read the source primary key")
 			}
 		}
-		copied, skipped, err := writeTransferBatch(ctx, target, insert, batch)
+		copied, skipped, err := writeTransferBatchFor(ctx, engine, target, insert, batch)
 		if err != nil {
 			return err
 		}
@@ -269,32 +268,44 @@ func transferVerificationKey(row []any, positions []int) string {
 }
 
 func verifyTransferBatch(ctx context.Context, target *sql.Conn, plan transferPlan, fields []string, positions map[string]int, metadata map[string]transferColumn, batch [][]any) (int64, error) {
+	engine := plan.Engine
+	if engine == "" {
+		engine = "mysql"
+	}
 	keyPositions := make([]int, len(plan.Source.Key))
 	for i, name := range plan.Source.Key {
 		keyPositions[i] = positions[name]
 	}
-	keys := transferQuoted(plan.Source.Key)
+	keys := transferQuotedFor(engine, plan.Source.Key)
 	predicate := keys[0]
-	tuple := "?"
+	paramIndex := 1
 	if len(keys) > 1 {
 		predicate = "(" + strings.Join(keys, ",") + ")"
-		tuple = "(" + strings.TrimSuffix(strings.Repeat("?,", len(keys)), ",") + ")"
 	}
 	expected := make(map[string]string, len(batch))
 	args := make([]any, 0, len(batch)*len(keys))
+	inParts := make([]string, 0, len(batch))
 	for _, row := range batch {
 		value, _ := json.Marshal(row)
 		expected[transferVerificationKey(row, keyPositions)] = string(value)
+		tupleParts := make([]string, len(keys))
 		for i, name := range plan.Source.Key {
-			arg, err := transferCursorValue(metadata[name], row[keyPositions[i]].([]byte))
+			arg, err := transferCursorValueFor(engine, metadata[name], row[keyPositions[i]].([]byte))
 			if err != nil {
 				return 0, err
 			}
 			args = append(args, arg)
+			tupleParts[i] = transferParam(engine, paramIndex)
+			paramIndex++
+		}
+		if len(keys) == 1 {
+			inParts = append(inParts, tupleParts[0])
+		} else {
+			inParts = append(inParts, "("+strings.Join(tupleParts, ",")+")")
 		}
 	}
-	query := "SELECT " + strings.Join(fields, ",") + " FROM " + transferQuote(plan.Mapping.Destination) +
-		" WHERE " + predicate + " IN (" + strings.TrimSuffix(strings.Repeat(tuple+",", len(batch)), ",") + ")"
+	query := "SELECT " + strings.Join(fields, ",") + " FROM " + transferQualifiedTable(engine, plan.DestinationConfig, plan.Mapping.Destination) +
+		" WHERE " + predicate + " IN (" + strings.Join(inParts, ",") + ")"
 	rows, err := target.QueryContext(ctx, query, args...)
 	if err != nil {
 		return 0, err
@@ -361,6 +372,10 @@ func readTransferBatch(ctx context.Context, tx *sql.Tx, query string, args []any
 }
 
 func writeTransferBatch(ctx context.Context, dest *sql.Conn, statement string, batch [][]any) (int64, int64, error) {
+	return writeTransferBatchFor(ctx, "mysql", dest, statement, batch)
+}
+
+func writeTransferBatchFor(ctx context.Context, engine string, dest *sql.Conn, statement string, batch [][]any) (int64, int64, error) {
 	tx, err := dest.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, 0, transferSQLFailure("Could not begin the destination batch", err)
@@ -374,11 +389,10 @@ func writeTransferBatch(ctx context.Context, dest *sql.Conn, statement string, b
 	var copied, skipped int64
 	for _, row := range batch {
 		_, err := insert.ExecContext(ctx, row...)
-		var duplicate *mysql.MySQLError
 		switch {
 		case err == nil:
 			copied++
-		case errors.As(err, &duplicate) && duplicate.Number == 1062:
+		case transferIsDuplicate(engine, err):
 			skipped++
 		default:
 			return 0, 0, transferSQLFailure("Destination batch was rolled back", err)

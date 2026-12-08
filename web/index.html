@@ -1394,8 +1394,15 @@
         <div id="agent-migrations-list"></div>
       </section>
       <h2>Data Transfer</h2>
-      <p>Copy rows between two MySQL databases in this workspace. Create matching InnoDB tables with primary keys in the destination before starting.</p>
+      <p>Copy rows between two databases of the same engine (MySQL/MariaDB, PostgreSQL, or SQL Server). Create matching tables with primary keys in the destination before starting.</p>
       <form id="transfer-form">
+        <label>Engine
+          <select id="transfer-engine" name="engine" required>
+            <option value="mysql">MySQL / MariaDB</option>
+            <option value="postgresql">PostgreSQL</option>
+            <option value="sqlserver">SQL Server</option>
+          </select>
+        </label>
         <div class="transfer-endpoints">
           <fieldset id="transfer-source"><legend>Source database</legend></fieldset>
           <fieldset id="transfer-destination"><legend>Destination database</legend></fieldset>
@@ -1404,12 +1411,13 @@
           <label>Host <input name="host" required autocomplete="off" placeholder="db.example.com"></label>
           <label>Port <input name="port" type="number" min="1" max="65535" value="3306" required></label>
           <label>Database <input name="database" required autocomplete="off"></label>
+          <label class="transfer-schema-field" hidden>Schema <input name="namespace" autocomplete="off" placeholder="public or dbo"></label>
           <label>User <input name="user" required autocomplete="off"></label>
           <label>Password <input name="password" type="password" autocomplete="off"></label>
           <label class="transfer-checkbox"><input name="tls" type="checkbox" checked> Verify TLS</label>
         </template>
         <div class="report-actions">
-          <button type="button" id="transfer-use-source">Use current MySQL connection as source</button>
+          <button type="button" id="transfer-use-source">Use current connection as source</button>
           <button type="button" id="transfer-list">Load tables</button>
         </div>
         <fieldset id="transfer-options" disabled>

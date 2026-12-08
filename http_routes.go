@@ -503,24 +503,29 @@ func handlerWithPolicy(address string, policy *hostedPolicy, states ...*appState
 			defer cancel()
 			switch r.URL.Path {
 			case "/transfer-tables":
+				engine, engineErr := input.transferEngine()
+				if engineErr != nil {
+					err = engineErr
+					break
+				}
 				source, target, release, openErr := transferEndpoints(ctx, input)
 				if openErr != nil {
 					err = openErr
 					break
 				}
 				defer release()
-				sourceTables, sourceErr := transferTableNames(ctx, source)
+				sourceTables, sourceErr := transferTableNamesFor(ctx, engine, source, input.Source)
 				if sourceErr != nil {
 					err = sourceErr
 					break
 				}
-				targetTables, targetErr := transferTableNames(ctx, target)
+				targetTables, targetErr := transferTableNamesFor(ctx, engine, target, input.Destination)
 				if targetErr != nil {
 					err = targetErr
 					break
 				}
-				timestamps, timeErr := transferTimestamps(ctx, source)
-				result, err = record{"source": sourceTables, "destination": targetTables, "timestamps": timestamps}, timeErr
+				timestamps, timeErr := transferTimestampsFor(ctx, engine, source, input.Source)
+				result, err = record{"source": sourceTables, "destination": targetTables, "timestamps": timestamps, "engine": engine}, timeErr
 			case "/transfer-preview":
 				result, err = state.previewTransfer(ctx, input)
 			default:

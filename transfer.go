@@ -10,11 +10,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strconv"
 	"strings"
 	"time"
-
-	"github.com/go-sql-driver/mysql"
 )
 
 const transferBatchSize = 100
@@ -28,6 +25,7 @@ type transferMapping struct {
 }
 
 type transferRequest struct {
+	Engine      string `json:"engine,omitempty"`
 	Source      connection
 	Destination connection
 	Since       string
@@ -47,8 +45,11 @@ type transferSchema struct {
 }
 
 type transferPlan struct {
+	Engine              string
 	Mapping             transferMapping
 	Source, Destination transferSchema
+	SourceConfig        connection
+	DestinationConfig   connection
 }
 
 type transferSample struct {
@@ -100,69 +101,19 @@ type transferRun struct {
 }
 
 func transferSQLFailure(action string, err error) error {
-	var dbError *mysql.MySQLError
-	if errors.As(err, &dbError) {
-		return fmt.Errorf("%s (MySQL error %d)", action, dbError.Number)
-	}
-	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-		return fmt.Errorf("%s: operation timed out or was interrupted", action)
-	}
-	return errors.New(action)
+	return transferSQLFailureMsg(action, err)
 }
 
 func transferConnection(ctx context.Context, config connection) (*sql.Conn, func(), error) {
-	db, err := openRelational(inspection{Engine: "mysql", Config: config})
-	if err != nil {
-		return nil, nil, err
-	}
-	conn, err := db.Conn(ctx)
-	if err != nil {
-		db.Close()
-		return nil, nil, err
-	}
-	closeConn := func() { conn.Close(); db.Close() }
-	if _, err := conn.ExecContext(ctx, "SET SESSION time_zone = '+00:00'"); err != nil {
-		closeConn()
-		return nil, nil, err
-	}
-	return conn, closeConn, nil
+	return transferConnectionFor(ctx, "mysql", config)
 }
 
 func transferTableNames(ctx context.Context, conn *sql.Conn) ([]string, error) {
-	result, err := conn.QueryContext(ctx, "SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND ENGINE = 'InnoDB' ORDER BY TABLE_NAME LIMIT 2001")
-	if err != nil {
-		return nil, transferSQLFailure("Could not list InnoDB tables", err)
-	}
-	defer result.Close()
-	names := []string{}
-	for result.Next() {
-		var name string
-		if err := result.Scan(&name); err != nil {
-			return nil, transferSQLFailure("Could not read table name", err)
-		}
-		names = append(names, name)
-	}
-	if len(names) > 2000 {
-		return nil, errors.New("this database has more than 2,000 InnoDB tables")
-	}
-	return names, transferOptionalError("Could not finish listing tables", result.Err())
+	return transferTableNamesFor(ctx, "mysql", conn, connection{})
 }
 
 func transferTimestamps(ctx context.Context, conn *sql.Conn) (map[string][]string, error) {
-	rows, err := conn.QueryContext(ctx, "SELECT TABLE_NAME, COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND DATA_TYPE IN ('datetime','timestamp') AND IS_NULLABLE = 'NO' ORDER BY TABLE_NAME, ORDINAL_POSITION LIMIT 10000")
-	if err != nil {
-		return nil, transferSQLFailure("Could not list timestamp columns", err)
-	}
-	defer rows.Close()
-	fields := map[string][]string{}
-	for rows.Next() {
-		var table, column string
-		if err := rows.Scan(&table, &column); err != nil {
-			return nil, transferSQLFailure("Could not read timestamp columns", err)
-		}
-		fields[table] = append(fields[table], column)
-	}
-	return fields, transferOptionalError("Could not finish listing timestamp columns", rows.Err())
+	return transferTimestampsFor(ctx, "mysql", conn, connection{})
 }
 
 func transferOptionalError(action string, err error) error {
@@ -173,48 +124,14 @@ func transferOptionalError(action string, err error) error {
 }
 
 func readTransferSchema(ctx context.Context, conn *sql.Conn, table string) (transferSchema, error) {
-	var schema transferSchema
-	err := conn.QueryRowContext(ctx, "SELECT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND BINARY TABLE_NAME = ? AND ENGINE = 'InnoDB'", table).Scan(&schema.Engine)
-	if errors.Is(err, sql.ErrNoRows) {
-		return schema, errors.New("table is missing or is not an InnoDB table")
-	}
-	if err != nil {
-		return schema, transferSQLFailure("Could not inspect the table", err)
-	}
-	result, err := conn.QueryContext(ctx, `SELECT COLUMN_NAME,COLUMN_TYPE,DATA_TYPE,COALESCE(COLLATION_NAME,''),EXTRA,IS_NULLABLE = 'YES'
- FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND BINARY TABLE_NAME = ? ORDER BY ORDINAL_POSITION`, table)
-	if err != nil {
-		return schema, transferSQLFailure("Could not inspect the columns", err)
-	}
-	defer result.Close()
-	for result.Next() {
-		var col transferColumn
-		if err := result.Scan(&col.Name, &col.Type, &col.DataType, &col.Collation, &col.Extra, &col.Nullable); err != nil {
-			return schema, transferSQLFailure("Could not read column metadata", err)
-		}
-		schema.Columns = append(schema.Columns, col)
-	}
-	if err := result.Err(); err != nil {
-		return schema, transferSQLFailure("Could not finish inspecting columns", err)
-	}
-	result.Close()
-	result, err = conn.QueryContext(ctx, `SELECT COLUMN_NAME FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE()
- AND BINARY TABLE_NAME = ? AND INDEX_NAME = 'PRIMARY' ORDER BY SEQ_IN_INDEX`, table)
-	if err != nil {
-		return schema, transferSQLFailure("Could not inspect the primary key", err)
-	}
-	defer result.Close()
-	for result.Next() {
-		var name string
-		if err := result.Scan(&name); err != nil {
-			return schema, transferSQLFailure("Could not read the primary key", err)
-		}
-		schema.Key = append(schema.Key, name)
-	}
-	return schema, transferOptionalError("Could not finish inspecting the primary key", result.Err())
+	return readTransferSchemaFor(ctx, "mysql", conn, connection{}, table)
 }
 
 func transferColumns(plan transferPlan) ([]string, error) {
+	engine := plan.Engine
+	if engine == "" {
+		engine = "mysql"
+	}
 	if len(plan.Source.Key) == 0 || len(plan.Source.Key) != len(plan.Destination.Key) || len(plan.Source.Columns) != len(plan.Destination.Columns) {
 		return nil, errors.New("tables need matching columns and a matching primary key")
 	}
@@ -234,19 +151,18 @@ func transferColumns(plan transferPlan) ([]string, error) {
 			return nil, fmt.Errorf("column %q differs in type, collation, nullability or attributes", col.Name)
 		}
 		if col.Name == plan.Mapping.Timestamp {
-			timestampOK = !col.Nullable && (col.DataType == "timestamp" || col.DataType == "datetime")
+			timestampOK = transferTimestampOK(engine, col)
 		}
 		if strings.Contains(col.Extra, "VIRTUAL GENERATED") || strings.Contains(col.Extra, "STORED GENERATED") {
 			continue
 		}
-		switch col.DataType {
-		case "geometry", "point", "linestring", "polygon", "multipoint", "multilinestring", "multipolygon", "geometrycollection", "vector":
+		if transferUnsupportedType(engine, col.DataType) {
 			return nil, fmt.Errorf("column %q has a type this transfer cannot copy", col.Name)
 		}
 		columns = append(columns, col.Name)
 	}
 	if !timestampOK {
-		return nil, errors.New("choose a non-null DATETIME or TIMESTAMP column for the incremental copy")
+		return nil, errors.New("choose a non-null date/time column for the incremental copy")
 	}
 	for _, key := range plan.Source.Key {
 		found := false
@@ -260,38 +176,26 @@ func transferColumns(plan transferPlan) ([]string, error) {
 	return columns, nil
 }
 
-func transferQuote(name string) string { return quoteReportIdentifier("mysql", name) }
+func transferQuote(name string) string { return transferQuoteIdent("mysql", name) }
 
 func transferQuoted(names []string) []string {
+	return transferQuotedFor("mysql", names)
+}
+
+func transferQuotedFor(engine string, names []string) []string {
 	result := make([]string, len(names))
 	for i, name := range names {
-		result[i] = transferQuote(name)
+		result[i] = transferQuoteIdent(engine, name)
 	}
 	return result
 }
 
 func transferSelect(plan transferPlan, fields []string, since string, cursor []any, limit int) (string, []any) {
-	keys := transferQuoted(plan.Source.Key)
-	clause := []string{}
-	args := []any{}
-	if since != "" {
-		clause = append(clause, transferQuote(plan.Mapping.Timestamp)+" >= ?")
-		args = append(args, since)
+	engine := plan.Engine
+	if engine == "" {
+		engine = "mysql"
 	}
-	if len(cursor) > 0 {
-		if len(keys) == 1 {
-			clause = append(clause, keys[0]+" > ?")
-		} else {
-			placeholders := strings.TrimSuffix(strings.Repeat("?,", len(keys)), ",")
-			clause = append(clause, "("+strings.Join(keys, ",")+") > ("+placeholders+")")
-		}
-		args = append(args, cursor...)
-	}
-	query := "SELECT " + strings.Join(fields, ",") + " FROM " + transferQuote(plan.Mapping.Source)
-	if len(clause) > 0 {
-		query += " WHERE " + strings.Join(clause, " AND ")
-	}
-	return query + " ORDER BY " + strings.Join(keys, ",") + " LIMIT " + strconv.Itoa(limit), args
+	return transferSelectFor(engine, plan, plan.SourceConfig, fields, since, cursor, limit)
 }
 
 func transferCutoff(request transferRequest) (string, error) {
@@ -319,42 +223,40 @@ func transferCutoff(request transferRequest) (string, error) {
 }
 
 func transferEndpoints(ctx context.Context, request transferRequest) (source, target *sql.Conn, release func(), err error) {
-	source, closeSource, err := transferConnection(ctx, request.Source)
+	engine, err := request.transferEngine()
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	source, closeSource, err := transferConnectionFor(ctx, engine, request.Source)
 	if err != nil {
 		return nil, nil, nil, transferSQLFailure("Could not connect to the source", err)
 	}
-	target, closeTarget, err := transferConnection(ctx, request.Destination)
+	target, closeTarget, err := transferConnectionFor(ctx, engine, request.Destination)
 	if err != nil {
 		closeSource()
 		return nil, nil, nil, transferSQLFailure("Could not connect to the destination", err)
 	}
 	release = func() { closeSource(); closeTarget() }
-	var a, b, sourceDB, targetDB string
-	err = source.QueryRowContext(ctx, "SELECT @@server_uuid, DATABASE()").Scan(&a, &sourceDB)
-	if err == nil {
-		err = target.QueryRowContext(ctx, "SELECT @@server_uuid, DATABASE()").Scan(&b, &targetDB)
-	}
-	if err != nil {
+	if err := transferVerifyEndpoints(ctx, engine, source, target, request.Source, request.Destination); err != nil {
 		release()
-		return nil, nil, nil, transferSQLFailure("Could not verify the MySQL endpoints", err)
-	}
-	if a == b && sourceDB == targetDB {
-		release()
-		return nil, nil, nil, errors.New("choose a different destination database")
+		return nil, nil, nil, err
 	}
 	return source, target, release, nil
 }
 
 func reviewTransfer(ctx context.Context, source, target *sql.Conn, request transferRequest, cutoff string, preview bool) ([]transferPlan, []transferSample, error) {
+	engine, err := request.transferEngine()
+	if err != nil {
+		return nil, nil, err
+	}
 	plans := make([]transferPlan, 0, len(request.Tables))
 	samples := make([]transferSample, 0, len(request.Tables))
 	for _, mapping := range request.Tables {
-		plan := transferPlan{Mapping: mapping}
+		plan := transferPlan{Engine: engine, Mapping: mapping, SourceConfig: request.Source, DestinationConfig: request.Destination}
 		sample := transferSample{Source: mapping.Source, Destination: mapping.Destination, Rows: [][]*string{}}
-		var err error
-		plan.Source, err = readTransferSchema(ctx, source, mapping.Source)
+		plan.Source, err = readTransferSchemaFor(ctx, engine, source, request.Source, mapping.Source)
 		if err == nil {
-			plan.Destination, err = readTransferSchema(ctx, target, mapping.Destination)
+			plan.Destination, err = readTransferSchemaFor(ctx, engine, target, request.Destination, mapping.Destination)
 		}
 		if err == nil {
 			sample.Columns, err = transferColumns(plan)
@@ -377,9 +279,13 @@ func reviewTransfer(ctx context.Context, source, target *sql.Conn, request trans
 }
 
 func sampleTransferRows(ctx context.Context, source *sql.Conn, plan transferPlan, columns []string, cutoff string) ([][]*string, error) {
-	fields := transferQuoted(columns)
+	engine := plan.Engine
+	if engine == "" {
+		engine = "mysql"
+	}
+	fields := transferQuotedFor(engine, columns)
 	for i, field := range fields {
-		fields[i] = "LEFT(CAST(" + field + " AS BINARY),120)"
+		fields[i] = transferSampleCast(engine, field)
 	}
 	query, args := transferSelect(plan, fields, cutoff, nil, 5)
 	rows, err := source.QueryContext(ctx, query, args...)

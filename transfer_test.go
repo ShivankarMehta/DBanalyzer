@@ -11,6 +11,7 @@ import (
 
 func TestTransferReviewContract(t *testing.T) {
 	request := transferRequest{
+		Engine: "mysql",
 		Source: connection{Database: "source"}, Destination: connection{Database: "target"},
 		Since: "2026-01-02T03:04:05+09:00", Tables: []transferMapping{{Source: "orders", Destination: "archived_orders", Timestamp: "updated_at"}},
 	}
@@ -24,7 +25,7 @@ func TestTransferReviewContract(t *testing.T) {
 		{Name: "updated_at", Type: "datetime", DataType: "datetime"},
 		{Name: "derived", Type: "int", DataType: "int", Extra: "VIRTUAL GENERATED"},
 	}}
-	plan := transferPlan{Mapping: request.Tables[0], Source: schema, Destination: schema}
+	plan := transferPlan{Engine: "mysql", Mapping: request.Tables[0], Source: schema, Destination: schema, SourceConfig: request.Source, DestinationConfig: request.Destination}
 	columns, err := transferColumns(plan)
 	if err != nil || !reflect.DeepEqual(columns, []string{"region", "id", "updated_at"}) {
 		t.Fatalf("columns = %v, %v", columns, err)
@@ -33,6 +34,13 @@ func TestTransferReviewContract(t *testing.T) {
 	if !strings.Contains(query, "WHERE `updated_at` >= ? AND (`region`,`id`) > (?,?) ORDER BY `region`,`id` LIMIT 100") ||
 		!reflect.DeepEqual(args, []any{cutoff, "north", uint64(9223372036854775809)}) {
 		t.Fatalf("query = %s, args = %v", query, args)
+	}
+	pgPlan := transferPlan{Engine: "postgresql", Mapping: request.Tables[0], Source: schema, Destination: schema,
+		SourceConfig: connection{Database: "source", Namespace: "public"}, DestinationConfig: connection{Database: "target", Namespace: "public"}}
+	pgQuery, pgArgs := transferSelect(pgPlan, transferQuotedFor("postgresql", columns), cutoff, []any{"north", int64(1)}, 50)
+	if !strings.Contains(pgQuery, `"public"."orders"`) || !strings.Contains(pgQuery, `"updated_at" >= $1`) ||
+		!strings.Contains(pgQuery, `("region","id") > ($2,$3)`) || !reflect.DeepEqual(pgArgs, []any{cutoff, "north", int64(1)}) {
+		t.Fatalf("postgres query = %s, args = %v", pgQuery, pgArgs)
 	}
 	token := signTransferPreview("workspace-a", request, []transferPlan{plan}, "123")
 	request.Preview = token

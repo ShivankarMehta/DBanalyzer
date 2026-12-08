@@ -16,8 +16,11 @@ const refreshTransferHistory = (() => {
   const historyStatus = get("transfer-history-status");
   const refresh = get("transfer-refresh");
   const activeSource = get("transfer-use-source");
+  const engineSelect = get("transfer-engine");
   const number = new Intl.NumberFormat();
   const date = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+  const transferEngines = new Set(["mysql", "mariadb", "postgresql", "sqlserver"]);
+  const defaultPorts = { mysql: "3306", postgresql: "5432", sqlserver: "1433" };
   let catalog;
   let reviewed;
   let busy = false;
@@ -32,6 +35,29 @@ const refreshTransferHistory = (() => {
     fields.append(get("transfer-endpoint-fields").content.cloneNode(true));
   }
 
+  function selectedEngine() {
+    return engineSelect.value || "mysql";
+  }
+
+  function syncEngineFields() {
+    const engine = selectedEngine();
+    const needsSchema = engine === "postgresql" || engine === "sqlserver";
+    for (const fields of endpoints) {
+      for (const row of fields.querySelectorAll(".transfer-schema-field")) {
+        row.hidden = !needsSchema;
+        const input = row.querySelector("input");
+        if (input) {
+          input.required = needsSchema;
+          if (!input.value) input.value = engine === "sqlserver" ? "dbo" : "public";
+        }
+      }
+      const port = fields.querySelector('[name="port"]');
+      if (port && (!port.dataset.touched || ["3306", "5432", "1433"].includes(port.value))) {
+        port.value = defaultPorts[engine] || "3306";
+      }
+    }
+  }
+
   function endpoint(fields) {
     return Object.fromEntries([...fields.elements].map(input => [
       input.name, input.type === "checkbox" ? input.checked : input.value,
@@ -39,7 +65,7 @@ const refreshTransferHistory = (() => {
   }
 
   function connections() {
-    return { source: endpoint(endpoints[0]), destination: endpoint(endpoints[1]) };
+    return { engine: selectedEngine(), source: endpoint(endpoints[0]), destination: endpoint(endpoints[1]) };
   }
 
   function updateButtons() {
@@ -47,7 +73,8 @@ const refreshTransferHistory = (() => {
     submit.disabled = busy || !mappings.children.length;
     add.disabled = busy || mappings.children.length >= 30;
     start.disabled = busy || hasRunning || !reviewed;
-    activeSource.disabled = busy || reportSource?.engine !== "mysql";
+    const engine = reportSource?.engine === "mariadb" ? "mysql" : reportSource?.engine;
+    activeSource.disabled = busy || !transferEngines.has(engine);
   }
 
   function invalidatePreview(message = "Preview the current mappings before starting.") {
@@ -247,16 +274,30 @@ const refreshTransferHistory = (() => {
   }
 
   activeSource.addEventListener("click", () => {
-    if (reportSource?.engine !== "mysql") return;
+    const engine = reportSource?.engine === "mariadb" ? "mysql" : reportSource?.engine;
+    if (!transferEngines.has(engine)) return;
+    engineSelect.value = engine;
+    syncEngineFields();
     const config = reportSource.config;
     for (const input of endpoints[0].elements) {
       if (input.type === "checkbox") input.checked = config[input.name] !== false;
-      else input.value = config[input.name] || (input.name === "port" ? "3306" : "");
+      else input.value = config[input.name] || (input.name === "port" ? defaultPorts[engine] : "");
     }
     retryTables = [];
     clearCatalog();
-    status.textContent = "Source filled from the current MySQL connection.";
+    status.textContent = "Source filled from the current " + (engine === "postgresql" ? "PostgreSQL" : engine === "sqlserver" ? "SQL Server" : "MySQL") + " connection.";
   });
+  engineSelect.addEventListener("change", () => {
+    syncEngineFields();
+    clearCatalog();
+    status.textContent = "";
+  });
+  for (const fields of endpoints) {
+    fields.querySelector('[name="port"]')?.addEventListener("input", (event) => {
+      event.currentTarget.dataset.touched = "1";
+    });
+  }
+  syncEngineFields();
   document.addEventListener("database-schema-ready", updateButtons);
   refresh.addEventListener("click", loadHistory);
   add.addEventListener("click", () => {
@@ -278,7 +319,7 @@ const refreshTransferHistory = (() => {
     }
     const marker = revision;
     setBusy(true);
-    status.textContent = "Loading MySQL tables…";
+    status.textContent = "Loading tables…";
     try {
       const tables = await post("/transfer-tables", connections());
       if (marker !== revision) return;
@@ -294,7 +335,7 @@ const refreshTransferHistory = (() => {
         updateCopyMode();
       }
       status.textContent = options.disabled
-        ? "Both databases need at least one InnoDB table."
+        ? "Both databases need at least one transferable table with a primary key."
         : "Select the source and destination tables to copy.";
     } catch (error) {
       if (marker === revision) status.textContent = error.message;

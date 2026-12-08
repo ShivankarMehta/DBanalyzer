@@ -73,7 +73,7 @@ func TestHTTPDemoAndOrigin(t *testing.T) {
 			continue
 		}
 		var result catalog
-		if response.Code != 200 || json.Unmarshal(response.Body.Bytes(), &result) != nil || len(result.Objects) != 12 {
+		if response.Code != 200 || json.Unmarshal(response.Body.Bytes(), &result) != nil || len(result.Objects) != 23 {
 			t.Fatalf("demo request failed: %d %s", response.Code, response.Body.String())
 		}
 	}

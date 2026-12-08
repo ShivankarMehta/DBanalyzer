@@ -107,7 +107,7 @@ func TestCatalogCountNeedsNoProvider(t *testing.T) {
 	response := httptest.NewRecorder()
 	handler("8766", state).ServeHTTP(response, request)
 	if response.Code != 200 || !strings.Contains(response.Body.String(), "\"local\":true") ||
-		!strings.Contains(response.Body.String(), "10 tables") {
+		!strings.Contains(response.Body.String(), "17 tables") {
 		t.Fatalf("unexpected response: %s", response.Body.String())
 	}
 }
@@ -207,7 +207,8 @@ func TestCloudBudgetAllowsCachedChatDraftsAndOllama(t *testing.T) {
 	if response := call("/chat", chat); response.Code != 200 {
 		t.Fatalf("repeated chat failed: %s", response.Body)
 	}
-	draft := reportDraftInput{Snapshot: c.SnapshotID, Description: "Count orders by customer"}
+	// Scope the draft to orders so the expanded 17-table demo stays within the cloud prompt budget.
+	draft := reportDraftInput{Snapshot: c.SnapshotID, Description: "Count orders by customer", Table: "orders"}
 	for i := 0; i < 2; i++ {
 		if response := call("/report-draft", draft); response.Code != 200 || !strings.Contains(response.Body.String(), "SELECT ") {
 			t.Fatalf("draft failed: %s", response.Body)

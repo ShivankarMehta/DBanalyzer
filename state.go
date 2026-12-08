@@ -39,7 +39,7 @@ func openAppState(dir string) (*appState, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	_, err = db.Exec(developerSchema + operationsSchema + agentMigrationSchema + checkpointSchema + scheduleSchema + localDocumentSchema + nlAnalyticsSessionSchema + retrievalAISchema + `
+	_, err = db.Exec(developerSchema + operationsSchema + agentMigrationSchema + checkpointSchema + scheduleSchema + localDocumentSchema + nlAnalyticsSessionSchema + retrievalAISchema + autonomousOpsSchema + `
 		CREATE TABLE IF NOT EXISTS snapshots(id TEXT PRIMARY KEY,meta BLOB NOT NULL);
 		CREATE TABLE IF NOT EXISTS local_profiles(id TEXT PRIMARY KEY,name TEXT NOT NULL COLLATE NOCASE UNIQUE);
 		CREATE TABLE IF NOT EXISTS hosted_profile_settings(username TEXT PRIMARY KEY,display_name TEXT NOT NULL);

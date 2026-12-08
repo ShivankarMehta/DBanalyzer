@@ -21,7 +21,19 @@ type connector struct {
 	Driver   string            `json:"driver,omitempty"`
 	Mode     string            `json:"mode,omitempty"`
 	Category string            `json:"category,omitempty"`
+	AI       *engineCapability `json:"ai,omitempty"`
 	inspect  func(context.Context, inspection) (string, []object, error)
+}
+
+func connectorsWithAI(items []connector) []connector {
+	out := make([]connector, len(items))
+	for i, item := range items {
+		cap := engineCapabilityFor(item.ID)
+		copyItem := item
+		copyItem.AI = &cap
+		out[i] = copyItem
+	}
+	return out
 }
 
 func compatibleSQL(id, label, driver, port string) connector {

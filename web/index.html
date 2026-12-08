@@ -207,7 +207,7 @@
             <span>Every assistant reply shows schema used, query/plan when present, and partial-preview flags.</span>
           </li>
         </ol>
-        <p class="scale-note">Connector cards are labeled Supported, SQL preset, Metadata, or Preview so you know which engines are production-ready versus early surface area.</p>
+        <p class="scale-note">Connector cards are labeled Supported, SQL preset, Metadata, or Preview for inspect maturity, plus Full/Dialect/Heuristic/Metadata/Preview AI labels for AI4DB and DB4AI depth per engine.</p>
       </section>
       <section class="product-section" aria-labelledby="home-ai4db-db4ai-title">
         <div class="heading">
@@ -434,7 +434,7 @@
         </ul>
       </section>
       <section class="product-section" aria-labelledby="product-databases-title">
-        <div class="heading"><div><h3 id="product-databases-title">Databases by maturity</h3><p class="scale-note">Supported engines are fully exercised. SQL preset, Metadata, and Preview mark thinner surfaces.</p></div><button type="button" data-workspace-target="tab-connection">View connections</button></div>
+        <div class="heading"><div><h3 id="product-databases-title">Databases by maturity</h3><p class="scale-note">Supported engines are fully exercised. SQL preset, Metadata, and Preview mark thinner inspect surfaces. AI4DB/DB4AI add per-engine Full, Dialect, Heuristic, Metadata, or Preview AI labels with graceful degrade for non-SQL.</p></div><button type="button" data-workspace-target="tab-connection">View connections</button></div>
         <div id="database-cards" class="database-groups"><p>Loading supported databases…</p></div>
       </section>
       <details class="product-section"><summary>Step-by-step tool guides</summary>
@@ -1385,17 +1385,22 @@
         <form id="nl-analytics-form" class="workspace-card">
           <label>Question <textarea name="question" maxlength="2000" required placeholder="Which customers placed the most orders?"></textarea></label>
           <label>Dialect
-            <select name="dialect">
+            <select name="dialect" id="nl-analytics-dialect">
               <option value="">Auto from source</option>
-              <option value="sqlite">SQLite (supported)</option>
-              <option value="mysql">MySQL / MariaDB (supported)</option>
-              <option value="postgresql">PostgreSQL (supported)</option>
-              <option value="sqlserver">SQL Server (hardened)</option>
-              <option value="bigquery">BigQuery (hardened)</option>
-              <option value="snowflake">Snowflake (hardened)</option>
-              <option value="mongodb">MongoDB (supported)</option>
+              <option value="sqlite">SQLite (full)</option>
+              <option value="mysql">MySQL / MariaDB / TiDB (full)</option>
+              <option value="postgresql">PostgreSQL / Cockroach / Yugabyte / Timescale / pgvector / Redshift (full)</option>
+              <option value="sqlserver">SQL Server (dialect)</option>
+              <option value="oracle">Oracle (dialect)</option>
+              <option value="bigquery">BigQuery (dialect)</option>
+              <option value="snowflake">Snowflake (dialect)</option>
+              <option value="duckdb">DuckDB (dialect)</option>
+              <option value="clickhouse">ClickHouse (dialect)</option>
+              <option value="db2">IBM Db2 (metadata / degraded execute)</option>
+              <option value="mongodb">MongoDB (full mongosh)</option>
             </select>
           </label>
+          <p id="nl-engine-ai-maturity" class="scale-note">AI maturity follows the inspected connector — non-SQL engines degrade to schema + glossary grounding.</p>
           <label>Mode
             <select name="action" id="nl-analytics-action">
               <option value="guided">Guided link → confirm → run</option>

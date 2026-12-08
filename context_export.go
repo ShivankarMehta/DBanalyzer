@@ -18,16 +18,17 @@ type contextExportRequest struct {
 }
 
 type contextExportPack struct {
-	Generated      string          `json:"generated"`
-	Source         string          `json:"source_id"`
-	Engine         string          `json:"engine"`
-	Glossary       []workspaceItem `json:"glossary,omitempty"`
-	Objects        []contextObject `json:"objects"`
-	Policies       []string        `json:"policy_notes,omitempty"`
-	PolicyBadges   []string        `json:"policy_badges,omitempty"`
-	MaskedColumns  int             `json:"masked_columns,omitempty"`
-	MaskedEvidence bool            `json:"masked_evidence,omitempty"`
-	Markdown       string          `json:"markdown,omitempty"`
+	Generated      string            `json:"generated"`
+	Source         string            `json:"source_id"`
+	Engine         string            `json:"engine"`
+	Capability     *engineCapability `json:"engine_capability,omitempty"`
+	Glossary       []workspaceItem   `json:"glossary,omitempty"`
+	Objects        []contextObject   `json:"objects"`
+	Policies       []string          `json:"policy_notes,omitempty"`
+	PolicyBadges   []string          `json:"policy_badges,omitempty"`
+	MaskedColumns  int               `json:"masked_columns,omitempty"`
+	MaskedEvidence bool              `json:"masked_evidence,omitempty"`
+	Markdown       string            `json:"markdown,omitempty"`
 }
 
 type contextObject struct {
@@ -48,6 +49,10 @@ func (s *appState) exportAIContext(ctx context.Context, input contextExportReque
 		return pack, err
 	}
 	pack.Source, pack.Engine = c.SourceID, c.Engine
+	engineID := resolveEngineID(c, c.Engine)
+	cap := engineCapabilityFor(engineID)
+	pack.Engine = engineID
+	pack.Capability = &cap
 	include := map[string]bool{}
 	for _, name := range input.Include {
 		include[strings.ToLower(name)] = true
@@ -155,6 +160,9 @@ func (s *appState) exportAIContext(ctx context.Context, input contextExportReque
 
 func buildPolicyBadges(pack contextExportPack) []string {
 	badges := []string{"Sensitive columns omitted"}
+	if pack.Capability != nil && pack.Capability.MaturityLabel != "" {
+		badges = append(badges, pack.Capability.MaturityLabel+" · "+pack.Capability.Family)
+	}
 	if pack.MaskedColumns > 0 {
 		badges = append(badges, strconv.Itoa(pack.MaskedColumns)+" columns masked")
 	}

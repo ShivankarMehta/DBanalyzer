@@ -23,6 +23,51 @@
     return { id: "experimental", label: "Experimental" };
   }
 
+  function aiCapabilityMaturity(capability) {
+    if (!capability) return { id: "preview", label: "Preview AI" };
+    const map = {
+      full: "full",
+      dialect: "dialect",
+      heuristic: "heuristic",
+      metadata: "metadata",
+      preview: "preview",
+      degraded: "degraded",
+    };
+    return {
+      id: map[capability.maturity] || "preview",
+      label: capability.maturity_label || "Preview AI",
+      notes: capability.notes || "",
+      family: capability.family || "",
+      capability,
+    };
+  }
+
+  function aiMaturityBadge(capability, nodeFn) {
+    const maturity = aiCapabilityMaturity(capability);
+    const badge = nodeFn("span", maturity.label, "maturity-badge maturity-ai maturity-" + maturity.id);
+    badge.title = maturity.notes
+      || (maturity.family ? `${maturity.family} engine AI surface` : "AI maturity for this engine");
+    return badge;
+  }
+
+  function engineCapabilityBanner(nodeFn, capability, feature) {
+    if (!capability) return null;
+    const wrap = nodeFn("div", undefined, "engine-ai-capability");
+    wrap.append(aiMaturityBadge(capability, nodeFn));
+    const bits = [
+      capability.id ? `Engine ${capability.id}` : "",
+      capability.family ? `family ${capability.family}` : "",
+      capability.query_language ? `query ${capability.query_language}` : "",
+      feature && capability[feature] ? `${feature}: ${capability[feature]}` : "",
+    ].filter(Boolean);
+    if (bits.length) wrap.append(nodeFn("span", bits.join(" · "), "scale-note"));
+    if (capability.notes) wrap.append(nodeFn("p", capability.notes, "scale-note"));
+    if (capability.degraded_features?.length) {
+      wrap.append(nodeFn("p", "Degraded: " + capability.degraded_features.join(", "), "scale-note"));
+    }
+    return wrap;
+  }
+
   function maturityBadge(connector, nodeFn) {
     const maturity = connectorMaturity(connector);
     const badge = nodeFn("span", maturity.label, "maturity-badge maturity-" + maturity.id);
@@ -33,6 +78,9 @@
         : maturity.id === "metadata"
           ? "Catalog/metadata browsing; reporting depth varies by engine."
           : "Early connector surface — treat as preview.";
+    if (connector?.ai?.maturity_label) {
+      badge.title += " AI: " + connector.ai.maturity_label + (connector.ai.notes ? " — " + connector.ai.notes : "");
+    }
     return badge;
   }
 
@@ -204,7 +252,8 @@
   }
 
   global.AnalyzerUI = {
-    connectorMaturity, maturityBadge, trustPanel, trustLinesFromPayload, attachTrust,
+    connectorMaturity, maturityBadge, aiCapabilityMaturity, aiMaturityBadge, engineCapabilityBanner,
+    trustPanel, trustLinesFromPayload, attachTrust,
     groundingPanel, policyBadges, confirmWrite,
   };
 })(window);

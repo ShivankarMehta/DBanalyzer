@@ -134,7 +134,17 @@
         if (badges && window.AnalyzerUI?.policyBadges) {
           badges.replaceChildren(...window.AnalyzerUI.policyBadges(node, result).children);
         }
-        out.textContent = result.markdown || JSON.stringify(result, null, 2);
+        if (window.AnalyzerUI?.engineCapabilityBanner && result.engine_capability) {
+          const banner = window.AnalyzerUI.engineCapabilityBanner(node, result.engine_capability, "export");
+          if (banner) {
+            out.replaceChildren(banner);
+            out.append(node("pre", result.markdown || JSON.stringify(result, null, 2)));
+          } else {
+            out.textContent = result.markdown || JSON.stringify(result, null, 2);
+          }
+        } else {
+          out.textContent = result.markdown || JSON.stringify(result, null, 2);
+        }
         const blob = new Blob([result.markdown || JSON.stringify(result, null, 2)], { type: "text/markdown" });
         const link = node("a", "Download pack");
         link.href = URL.createObjectURL(blob);
@@ -383,6 +393,13 @@
         updateNLSessionLabel(result.session_id);
       }
       renderNLTurnHistory(result.turns);
+      if (window.AnalyzerUI?.engineCapabilityBanner && result.engine_capability) {
+        const banner = window.AnalyzerUI.engineCapabilityBanner(node, result.engine_capability, "nl_analytics");
+        if (banner) out.append(banner);
+      }
+      if (result.mode === "degraded") {
+        out.append(node("p", result.answer || "NL analytics degraded for this engine — grounding and glossary still apply.", "scale-note"));
+      }
       if (result.confidence != null || result.ambiguous) {
         const badge = node("p", `Link confidence: ${result.confidence != null ? (Number(result.confidence) * 100).toFixed(0) + "%" : "n/a"}${result.ambiguous ? " · ambiguous — confirm before run" : ""}`, "scale-note");
         out.append(badge);
@@ -696,6 +713,10 @@
           keyword: data.keyword || undefined,
           filter: Object.keys(filter).length ? filter : undefined,
         });
+        if (window.AnalyzerUI?.engineCapabilityBanner && result.engine_capability) {
+          const banner = window.AnalyzerUI.engineCapabilityBanner(node, result.engine_capability, "retrieval");
+          if (banner) out.append(banner);
+        }
         if (result.index_id && retrievalForm.elements.index_id) retrievalForm.elements.index_id.value = result.index_id;
         if (result.indexes?.length) {
           renderEmbeddingStatus(result.indexes);
@@ -1023,6 +1044,10 @@
           playbook_id: data.playbook_id || undefined,
           ...reportSource,
         });
+        if (window.AnalyzerUI?.engineCapabilityBanner && result.engine_capability) {
+          const banner = window.AnalyzerUI.engineCapabilityBanner(node, result.engine_capability, "autonomous_ops");
+          if (banner) out.append(banner);
+        }
         if (result.summary) out.append(node("p", result.summary));
         if (result.next_step) out.append(node("p", `Next: ${result.next_step}`, "scale-note"));
         if (result.workload) out.append(fingerprintChart(result.workload));

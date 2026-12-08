@@ -80,6 +80,8 @@ type retrievalAIResult struct {
 	Indexes     []record          `json:"indexes,omitempty"`
 	Mode        string            `json:"mode,omitempty"`
 	UsedObjects []string          `json:"used_objects,omitempty"`
+	Engine      string            `json:"engine,omitempty"`
+	Capability  *engineCapability `json:"engine_capability,omitempty"`
 }
 
 func (s *appState) runRetrievalAI(ctx context.Context, input retrievalAIRequest) (retrievalAIResult, error) {
@@ -232,6 +234,8 @@ func (s *appState) seedSchemaEmbeddings(ctx context.Context, input retrievalAIRe
 	if err != nil {
 		return retrievalAIResult{}, err
 	}
+	engineID := resolveEngineID(c, c.Engine)
+	cap := engineCapabilityFor(engineID)
 	docs := make([]retrievalDoc, 0, min(80, len(c.Objects)))
 	for _, obj := range c.Objects[:min(80, len(c.Objects))] {
 		fields := make([]string, 0, min(12, len(obj.Fields)))
@@ -256,9 +260,16 @@ func (s *appState) seedSchemaEmbeddings(ctx context.Context, input retrievalAIRe
 	}
 	name := strings.TrimSpace(input.Name)
 	if name == "" {
-		name = "schema-" + c.Engine
+		name = "schema-" + engineID
 	}
-	return s.indexManagedEmbeddings(ctx, retrievalAIRequest{Name: name, Model: input.Model, Documents: docs})
+	result, err := s.indexManagedEmbeddings(ctx, retrievalAIRequest{Name: name, Model: input.Model, Documents: docs})
+	if err != nil {
+		return result, err
+	}
+	result.Engine = engineID
+	result.Capability = &cap
+	result.Mode = cap.Retrieval
+	return result, nil
 }
 
 func reciprocalRankFusion(vectorRanks, keywordRanks map[string]int, k float64) map[string]float64 {
@@ -522,6 +533,17 @@ func (s *appState) hybridRetrieve(ctx context.Context, input retrievalAIRequest)
 		}
 		return ftsOrder[i].fts > ftsOrder[j].fts
 	})
+	engineID := ""
+	if input.Snapshot != "" {
+		if cat, err := s.loadCatalog(ctx, input.Snapshot); err == nil {
+			engineID = resolveEngineID(cat, cat.Engine)
+		}
+	}
+	if engineID == "" && len(scoredChunks) > 0 {
+		engineID = scoredChunks[0].Attributes["engine"]
+	}
+	cap := engineCapabilityFor(engineID)
+	useSQLLane := engineID == "" || cap.HybridSQL || len(input.Filter) > 0
 	sqlOrder := append([]scored(nil), scoredChunks...)
 	sort.SliceStable(sqlOrder, func(i, j int) bool { return sqlOrder[i].sql > sqlOrder[j].sql })
 	vectorRanks, ftsRanks, sqlRanks := map[string]int{}, map[string]int{}, map[string]int{}
@@ -535,9 +557,11 @@ func (s *appState) hybridRetrieve(ctx context.Context, input retrievalAIRequest)
 			ftsRanks[item.ID] = i + 1
 		}
 	}
-	for i, item := range sqlOrder {
-		if item.sql > 0 {
-			sqlRanks[item.ID] = i + 1
+	if useSQLLane {
+		for i, item := range sqlOrder {
+			if item.sql > 0 {
+				sqlRanks[item.ID] = i + 1
+			}
 		}
 	}
 	fused := reciprocalRankFusionLanes(60, vectorRanks, ftsRanks, sqlRanks)
@@ -586,19 +610,32 @@ func (s *appState) hybridRetrieve(ctx context.Context, input retrievalAIRequest)
 		}
 	}
 	mode := "hybrid-rrf-vector-sql-fts"
-	if len(queryVector) == 0 {
+	if !useSQLLane {
+		mode = "hybrid-rrf-vector-fts"
+		if len(queryVector) == 0 {
+			mode = "fts+keyword"
+		}
+		if engineID != "" {
+			mode += " · " + cap.MaturityLabel
+		}
+	} else if len(queryVector) == 0 {
 		mode = "hybrid-rrf-sql-fts"
 	}
-	if len(input.Filter) == 0 && len(sqlRanks) == 0 {
+	if useSQLLane && len(input.Filter) == 0 && len(sqlRanks) == 0 {
 		if len(queryVector) == 0 {
 			mode = "fts+keyword"
 		} else {
 			mode = "hybrid-rrf-vector-fts"
 		}
 	}
-	return retrievalAIResult{
+	result := retrievalAIResult{
 		IndexID: indexID, Hits: hits, Compressed: compressRetrievalHits(hits, 1800), Mode: mode, UsedObjects: used,
-	}, nil
+	}
+	if engineID != "" {
+		result.Engine = engineID
+		result.Capability = &cap
+	}
+	return result, nil
 }
 
 func (s *appState) schemaGraphRetrieve(ctx context.Context, input retrievalAIRequest) (retrievalAIResult, error) {

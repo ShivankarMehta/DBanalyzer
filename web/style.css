@@ -2306,10 +2306,34 @@ body:has(#panel-chat:not([hidden])) #assistant-float { display: none; }
 }
 .maturity-metadata,
 .maturity-experimental,
-.maturity-preview {
+.maturity-preview,
+.maturity-degraded {
   color: light-dark(#8a4f0e, #ffbf77);
   border-color: color-mix(in srgb, light-dark(#8a4f0e, #ffbf77) 35%, var(--border));
   background: color-mix(in srgb, light-dark(#8a4f0e, #ffbf77) 10%, var(--surface));
+}
+.maturity-full {
+  color: light-dark(#1f6b3a, #9be7b5);
+  border-color: color-mix(in srgb, light-dark(#1f6b3a, #9be7b5) 35%, var(--border));
+  background: color-mix(in srgb, light-dark(#1f6b3a, #9be7b5) 12%, var(--surface));
+}
+.maturity-dialect,
+.maturity-heuristic {
+  color: light-dark(#2758a4, #8eb8ff);
+  border-color: color-mix(in srgb, light-dark(#2758a4, #8eb8ff) 35%, var(--border));
+  background: color-mix(in srgb, light-dark(#2758a4, #8eb8ff) 10%, var(--surface));
+}
+.engine-ai-capability {
+  display: grid;
+  gap: .35rem;
+  margin: .6rem 0 1rem;
+  padding: .65rem .8rem;
+  border: 1px solid var(--border);
+  border-radius: .5rem;
+  background: color-mix(in srgb, var(--inset) 70%, var(--surface));
+}
+.engine-ai-capability .maturity-badge {
+  justify-self: start;
 }
 .first-run-steps {
   display: grid;

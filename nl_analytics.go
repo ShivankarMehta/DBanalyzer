@@ -74,24 +74,36 @@ type nlAnalyticsResult struct {
 	AllowListReject  string                `json:"allow_list_reject,omitempty"`
 	RejectedTables   []string              `json:"rejected_tables,omitempty"`
 	ExplainNotes     []string              `json:"explain_notes,omitempty"`
+	Engine           string                `json:"engine,omitempty"`
+	Capability       *engineCapability     `json:"engine_capability,omitempty"`
+	Mode             string                `json:"mode,omitempty"`
 }
 
 func normalizeSQLDialect(engine, requested string) string {
 	requested = strings.ToLower(strings.TrimSpace(requested))
 	if requested != "" {
 		switch requested {
-		case "sqlite", "mysql", "mariadb", "postgresql", "postgres", "sqlserver", "mssql", "oracle", "bigquery", "snowflake", "mongodb":
+		case "sqlite", "mysql", "mariadb", "postgresql", "postgres", "sqlserver", "mssql", "oracle",
+			"bigquery", "snowflake", "mongodb", "duckdb", "clickhouse", "db2", "redshift",
+			"cockroachdb", "yugabytedb", "timescaledb", "pgvector", "tidb":
 			if requested == "postgres" {
 				return "postgresql"
 			}
 			if requested == "mssql" {
 				return "sqlserver"
 			}
-			if requested == "mariadb" {
+			if requested == "mariadb" || requested == "tidb" {
 				return "mysql"
+			}
+			if requested == "cockroachdb" || requested == "yugabytedb" || requested == "timescaledb" || requested == "pgvector" || requested == "redshift" {
+				return "postgresql"
 			}
 			return requested
 		}
+	}
+	cap := engineCapabilityFor(engine)
+	if cap.Dialect != "" {
+		return cap.Dialect
 	}
 	switch strings.ToLower(engine) {
 	case "demo", "demo-mysql":
@@ -100,10 +112,13 @@ func normalizeSQLDialect(engine, requested string) string {
 		return "postgresql"
 	case "demo-mongodb", "mongodb":
 		return "mongodb"
-	case "sqlite", "mysql", "postgresql", "sqlserver", "oracle", "bigquery":
+	case "sqlite", "mysql", "postgresql", "sqlserver", "oracle", "bigquery", "snowflake", "duckdb", "clickhouse", "db2":
 		return strings.ToLower(engine)
 	default:
-		return "sqlite"
+		if cap.QueryLanguage == "sql" {
+			return "sqlite"
+		}
+		return cap.QueryLanguage
 	}
 }
 
@@ -194,7 +209,9 @@ func uniqueStrings(values []string) []string {
 }
 
 func renderDialectSQL(dialect string, plan reportPlan, command reportCommand) string {
-	if command.SQL != "" && (dialect == "sqlite" || dialect == "mysql" || dialect == "postgresql" || dialect == "bigquery" || dialect == "snowflake" || dialect == "sqlserver") {
+	if command.SQL != "" && (dialect == "sqlite" || dialect == "mysql" || dialect == "postgresql" || dialect == "bigquery" ||
+		dialect == "snowflake" || dialect == "sqlserver" || dialect == "oracle" || dialect == "duckdb" ||
+		dialect == "clickhouse" || dialect == "db2" || dialect == "redshift") {
 		return adaptSQLDialect(command.SQL, dialect)
 	}
 	if dialect == "mongodb" {
@@ -247,9 +264,9 @@ func adaptSQLDialect(sql, dialect string) string {
 	switch dialect {
 	case "mysql":
 		return strings.ReplaceAll(sql, `"`, "`")
-	case "postgresql", "sqlite":
+	case "postgresql", "sqlite", "duckdb", "redshift":
 		return sql
-	case "sqlserver", "bigquery", "snowflake":
+	case "sqlserver", "bigquery", "snowflake", "oracle", "clickhouse", "db2":
 		return adaptSQLDialectDeep(sql, dialect)
 	default:
 		return sql
@@ -480,6 +497,14 @@ func (s *appState) runNLAnalytics(ctx context.Context, input nlAnalyticsRequest)
 	scoped, names = filterCatalogByAllowed(scoped, input.AllowedTables)
 	result.Glossary = glossary
 	result.UsedObjects = names
+	engineID := resolveEngineID(scoped, input.Engine)
+	if engineID == "" {
+		engineID = input.Engine
+	}
+	cap := engineCapabilityFor(engineID)
+	result.Engine = engineID
+	result.Capability = &cap
+	result.Mode = cap.NLAnalytics
 	links := linkSchemaObjectsAdvanced(scoped, result.Question, glossary, hits)
 	links = filterSchemaLinksByAllowed(links, input.AllowedTables)
 	links = s.attachNLSampleValues(ctx, input, scoped, links)
@@ -488,7 +513,14 @@ func (s *appState) runNLAnalytics(ctx context.Context, input nlAnalyticsRequest)
 	result.Confidence = assessment.Confidence
 	result.Ambiguous = assessment.Ambiguous
 	result.ClarifyQuestion = assessment.Clarify
-	result.Dialect = normalizeSQLDialect(scoped.Engine, input.Dialect)
+	result.Dialect = normalizeSQLDialect(engineID, input.Dialect)
+	if result.Dialect == "" || result.Dialect == "metadata" || result.Dialect == "redis" ||
+		result.Dialect == "cypher" || result.Dialect == "aql" || result.Dialect == "flux" ||
+		result.Dialect == "promql" || result.Dialect == "dsl" || result.Dialect == "cql" {
+		if cap.Dialect != "" {
+			result.Dialect = cap.Dialect
+		}
+	}
 	result.Decomposition = decomposeNLQuestion(result.Question, links)
 	result.ExamplesUsed = s.nlFewShotExamples(ctx, result.Question, 3)
 	if input.Action == "link" {
@@ -504,6 +536,28 @@ func (s *appState) runNLAnalytics(ctx context.Context, input nlAnalyticsRequest)
 		result.Answer = "Which table, column, or metric should I use?"
 		result.Ambiguous = true
 		result.ClarifyQuestion = result.Answer
+		return result, nil
+	}
+	if !cap.supportsSQLExecute() {
+		result.Mode = "degraded"
+		result.Answer = cap.degradeSummary("NL analytics")
+		if len(links) > 0 {
+			parts := make([]string, 0, minInt(len(links), 6))
+			for _, hit := range links[:minInt(len(links), 6)] {
+				parts = append(parts, hit.Table)
+			}
+			result.Answer += " Grounded objects: " + strings.Join(parts, ", ") + "."
+		}
+		if len(glossary) > 0 {
+			result.Answer += " Glossary/rules attached for grounding."
+		}
+		result.Corrections = append(result.Corrections, nlCorrectionAttempt{
+			Attempt: 0, Status: "degraded", Detail: result.Answer,
+		})
+		if input.Execute || input.Action == "ask" || input.Action == "plan" {
+			sessionID, turns, _ := s.saveNLAnalyticsTurn(ctx, input, result)
+			result.SessionID, result.Turns = sessionID, turns
+		}
 		return result, nil
 	}
 	if assessment.Ambiguous && input.Execute && !input.ForceRun && len(input.AllowedTables) == 0 && input.Action != "correct" {

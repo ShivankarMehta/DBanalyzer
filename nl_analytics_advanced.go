@@ -597,10 +597,14 @@ func (s *appState) fetchLinkedColumnSamples(ctx context.Context, input nlAnalyti
 		return nil
 	}
 	engine := strings.ToLower(input.Engine)
+	cap := engineCapabilityFor(engine)
 	switch engine {
-	case "demo", "demo-mysql", "demo-postgresql", "sqlite", "mysql", "postgresql", "":
+	case "demo", "demo-mysql", "demo-postgresql", "sqlite", "mysql", "postgresql", "mariadb", "tidb",
+		"cockroachdb", "yugabytedb", "timescaledb", "pgvector", "":
 	default:
-		return nil
+		if cap.NLAnalytics != "full" || cap.QueryLanguage != "sql" {
+			return nil
+		}
 	}
 	cols := columns
 	if len(cols) == 0 {
@@ -672,6 +676,30 @@ func adaptSQLDialectDeep(sqlText, dialect string) string {
 		return sqlText
 	}
 	switch dialect {
+	case "oracle":
+		out := sqlText
+		out = strings.ReplaceAll(out, "`", "")
+		if strings.Contains(strings.ToUpper(out), " LIMIT ") {
+			parts := strings.SplitN(out, " LIMIT ", 2)
+			out = parts[0] + " FETCH FIRST 100 ROWS ONLY"
+		}
+		out = regexp.MustCompile(`(?i)\bIFNULL\s*\(`).ReplaceAllString(out, "NVL(")
+		out = regexp.MustCompile(`(?i)\bNOW\(\)`).ReplaceAllString(out, "SYSTIMESTAMP")
+		return out
+	case "clickhouse":
+		out := strings.ReplaceAll(sqlText, "`", "")
+		out = regexp.MustCompile(`"([A-Za-z_][A-Za-z0-9_]*)"`).ReplaceAllString(out, `$1`)
+		out = regexp.MustCompile(`(?i)\bIFNULL\s*\(`).ReplaceAllString(out, "ifNull(")
+		out = regexp.MustCompile(`(?i)\bNOW\(\)`).ReplaceAllString(out, "now()")
+		return out
+	case "db2":
+		out := strings.ReplaceAll(sqlText, "`", "")
+		if strings.Contains(strings.ToUpper(out), " LIMIT ") {
+			parts := strings.SplitN(out, " LIMIT ", 2)
+			out = parts[0] + " FETCH FIRST 100 ROWS ONLY"
+		}
+		out = regexp.MustCompile(`(?i)\bIFNULL\s*\(`).ReplaceAllString(out, "COALESCE(")
+		return out
 	case "bigquery":
 		out := sqlText
 		out = strings.ReplaceAll(out, "`", "")
@@ -724,12 +752,22 @@ func adaptSQLDialectDeep(sqlText, dialect string) string {
 
 func nlExplainBeforeExecute(ctx context.Context, s *appState, input reportInput) (notes []string, err error) {
 	engine := strings.ToLower(input.Engine)
-	switch engine {
-	case "sqlite", "demo", "demo-mysql", "demo-postgresql", "mysql", "postgresql", "mongodb", "demo-mongodb":
-	case "bigquery", "snowflake", "sqlserver", "oracle":
-		return []string{"EXPLAIN skipped for dialect " + engine + " in NL loop (preview adapter)"}, nil
+	cap := engineCapabilityFor(engine)
+	switch cap.Explain {
+	case "full":
+		// continue to live EXPLAIN
+	case "soft-skip":
+		return []string{"EXPLAIN soft-skip for " + cap.MaturityLabel + " engine " + engine}, nil
 	default:
-		return []string{"EXPLAIN unavailable for engine " + engine}, nil
+		return []string{"EXPLAIN unavailable for engine " + engine + " (" + cap.MaturityLabel + ")"}, nil
+	}
+	switch engine {
+	case "sqlite", "demo", "demo-mysql", "demo-postgresql", "mysql", "postgresql", "mariadb", "tidb",
+		"cockroachdb", "yugabytedb", "timescaledb", "pgvector", "mongodb", "demo-mongodb":
+	default:
+		if cap.Explain != "full" {
+			return []string{"EXPLAIN unavailable for engine " + engine}, nil
+		}
 	}
 	out, explainErr := explainReportPlan(ctx, input)
 	if explainErr != nil {

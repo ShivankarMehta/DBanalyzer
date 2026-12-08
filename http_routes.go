@@ -395,7 +395,7 @@ func handlerWithPolicy(address string, policy *hostedPolicy, states ...*appState
 				reply(200, directory)
 			case "/connectors":
 				if policy == nil {
-					reply(200, connectors)
+					reply(200, connectorsWithAI(connectors))
 				} else {
 					available := []connector{}
 					for _, item := range connectors {
@@ -403,7 +403,7 @@ func handlerWithPolicy(address string, policy *hostedPolicy, states ...*appState
 							available = append(available, item)
 						}
 					}
-					reply(200, available)
+					reply(200, connectorsWithAI(available))
 				}
 			case "/app":
 				http.ServeFileFS(w, r, web, "index.html")

@@ -209,6 +209,8 @@ type reMeasureResult struct {
 type autonomousOpsResult struct {
 	Action      string                   `json:"action"`
 	Mode        string                   `json:"mode,omitempty"`
+	Engine      string                   `json:"engine,omitempty"`
+	Capability  *engineCapability        `json:"engine_capability,omitempty"`
 	Workload    *workloadFingerprint     `json:"workload,omitempty"`
 	Knobs       []knobRecommendation     `json:"knobs,omitempty"`
 	Indexes     []indexAdvice            `json:"indexes,omitempty"`
@@ -259,7 +261,12 @@ func (s *appState) runAutonomousOps(ctx context.Context, input autonomousOpsRequ
 		return autonomousOpsResult{}, err
 	}
 	fp := fingerprintWorkload(cat, input.SQL)
-	result := autonomousOpsResult{Action: action, UsedObjects: used, Workload: &fp, Mode: "heuristic"}
+	engineID := resolveEngineID(cat, input.Engine)
+	cap := engineCapabilityFor(engineID)
+	result := autonomousOpsResult{
+		Action: action, UsedObjects: used, Workload: &fp,
+		Mode: cap.AutonomousOps, Engine: engineID, Capability: &cap,
+	}
 
 	needPersist := false
 	switch action {
@@ -367,10 +374,13 @@ func (s *appState) runAutonomousOps(ctx context.Context, input autonomousOpsRequ
 		result.Design = continuousPhysicalDesign(cat, fp, minInt(limit, 10))
 		decisions, _ := s.listAutonomousDecisions(ctx, 12)
 		result.Decisions = decisions
-		result.Summary = fmt.Sprintf("Autonomous ops overview · %s · %d knobs · %d indexes · %d anomalies · %d design proposals",
-			fp.Label, len(result.Knobs), len(result.Indexes), len(result.Anomalies), len(result.Design))
+		result.Summary = fmt.Sprintf("Autonomous ops overview · %s · %s · %s · %d knobs · %d indexes · %d anomalies · %d design proposals",
+			engineID, cap.MaturityLabel, fp.Label, len(result.Knobs), len(result.Indexes), len(result.Anomalies), len(result.Design))
 		result.NextStep = "Use loop for fingerprint→advise→re-measure, or Approve/Ignore/Dry-run individual cards."
 		needPersist = true
+	}
+	if result.Summary != "" && cap.Notes != "" && (cap.AutonomousOps == "degraded" || cap.AutonomousOps == "heuristic" || cap.Maturity == "metadata" || cap.Maturity == "preview") {
+		result.Summary += " · " + cap.MaturityLabel + ": " + cap.Notes
 	}
 	if needPersist {
 		_ = s.persistAutonomousOps(ctx, input.Snapshot, result)
@@ -446,6 +456,11 @@ func fingerprintWorkload(cat catalog, sql string) workloadFingerprint {
 
 func adviseKnobs(engine string, fp workloadFingerprint) []knobRecommendation {
 	engine = strings.ToLower(engine)
+	cap := engineCapabilityFor(engine)
+	dialect := cap.Dialect
+	if dialect == "" {
+		dialect = engine
+	}
 	out := []knobRecommendation{}
 	add := func(name, current, suggested, rationale string, conf float64) {
 		out = append(out, knobRecommendation{
@@ -455,7 +470,8 @@ func adviseKnobs(engine string, fp workloadFingerprint) []knobRecommendation {
 		})
 	}
 	switch {
-	case strings.Contains(engine, "postgres"):
+	case dialect == "postgresql" || strings.Contains(engine, "postgres") || engine == "cockroachdb" ||
+		engine == "yugabytedb" || engine == "timescaledb" || engine == "pgvector" || engine == "redshift":
 		if fp.ReadHeavy > 0.6 {
 			add("shared_buffers", "128MB", "256MB", "Read-heavy fingerprint benefits from a larger shared buffer pool for hot pages.", 0.72)
 			add("effective_cache_size", "4GB", "6GB", "Raise planner cache assumption so index scans are preferred over sequential scans.", 0.68)
@@ -468,7 +484,11 @@ func adviseKnobs(engine string, fp workloadFingerprint) []knobRecommendation {
 			add("checkpoint_completion_target", "0.5", "0.9", "Spread checkpoint IO to reduce latency spikes under write-heavy templates.", 0.66)
 		}
 		add("max_parallel_workers_per_gather", "2", "4", "Analytical templates can use limited parallel query workers on multi-core hosts.", 0.58)
-	case strings.Contains(engine, "mysql") || strings.Contains(engine, "maria") || engine == "demo":
+		if engine == "redshift" {
+			add("wlm_query_slot_count", "1", "2", "Raise WLM slots for concurrent analytical templates on Redshift.", 0.55)
+		}
+	case dialect == "mysql" || strings.Contains(engine, "mysql") || strings.Contains(engine, "maria") ||
+		engine == "demo" || engine == "tidb":
 		if fp.ReadHeavy > 0.55 {
 			add("innodb_buffer_pool_size", "128M", "512M", "Buffer pool should cover hot OLTP/reporting working set inferred from catalog size signals.", 0.74)
 		}
@@ -477,18 +497,58 @@ func adviseKnobs(engine string, fp workloadFingerprint) []knobRecommendation {
 		}
 		add("innodb_flush_log_at_trx_commit", "1", "2", "For non-critical demo/dev workloads, slightly relax flush durability to cut fsync stalls (approval required in prod).", 0.5)
 		add("tmp_table_size", "16M", "64M", "Aggregations and distincts benefit from larger in-memory temp tables.", 0.62)
-	case engine == "sqlite" || strings.HasPrefix(engine, "demo"):
+	case engine == "sqlite" || (strings.HasPrefix(engine, "demo") && dialect == "sqlite"):
 		add("cache_size", "-2000", "-20000", "Negative cache_size grows the page cache in KiB for read-heavy local analysis.", 0.7)
 		add("temp_store", "DEFAULT", "MEMORY", "Keep temp B-trees in memory for join/aggregate heavy local reports.", 0.64)
 		add("mmap_size", "0", "268435456", "Memory-map hot database pages for scan-bound reporting on local SSD.", 0.55)
-	case strings.Contains(engine, "mongo"):
+	case strings.Contains(engine, "mongo") || dialect == "mongodb":
 		add("wiredTigerCacheSizeGB", "auto", "1-2GB local", "Pin WiredTiger cache for collection scans observed in document health samples.", 0.58)
 		add("slowms", "100", "50", "Tighten slow-query threshold so anomaly detection sees regressions earlier.", 0.6)
+	case dialect == "sqlserver" || engine == "sqlserver" || engine == "mssql":
+		add("max server memory (MB)", "2147483647", "bound to 70% RAM", "Cap SQL Server buffer pool so OS and other services stay healthy.", 0.62)
+		add("cost threshold for parallelism", "5", "25", "Raise parallelism threshold for OLTP-ish templates to avoid excessive CXPACKET waits.", 0.58)
+		if fp.ScanHeavy > 0.4 {
+			add("optimize for ad hoc workloads", "0", "1", "Cache single-use plans lightly when scan/ad-hoc reporting dominates.", 0.55)
+		}
+	case dialect == "oracle" || engine == "oracle":
+		add("sga_target", "auto", "+25%", "Grow SGA for read-heavy catalog scans observed in fingerprint.", 0.56)
+		add("pga_aggregate_target", "auto", "+25%", "Larger PGA helps hash joins and sorts under join-heavy templates.", 0.54)
+	case dialect == "bigquery" || engine == "bigquery":
+		add("maximum_bytes_billed", "unbounded", "project cap", "Bound dry-run bytes to protect against scan-heavy analytical templates.", 0.6)
+		add("job priority", "INTERACTIVE", "BATCH for heavy rollups", "Shift non-interactive NL analytics to BATCH slots when scan-heavy.", 0.52)
+	case dialect == "snowflake" || engine == "snowflake":
+		add("WAREHOUSE_SIZE", "XSMALL", "SMALL", "Scale warehouse one step for join/scan-heavy fingerprint templates.", 0.58)
+		add("STATEMENT_TIMEOUT_IN_SECONDS", "172800", "600", "Cap runaway warehouse statements for autonomous experiments.", 0.55)
+	case engine == "redis" || engine == "valkey":
+		add("maxmemory-policy", "noeviction", "allkeys-lru", "Prefer LRU eviction under keyspace pressure inferred from catalog size.", 0.6)
+		add("maxmemory", "unbounded", "set explicit cap", "Bound Redis/Valkey memory for key browser workloads.", 0.58)
+		add("slowlog-log-slower-than", "10000", "5000", "Tighten slowlog so anomaly detection sees regressions earlier.", 0.55)
+	case engine == "cassandra" || engine == "scylladb":
+		add("compaction_throughput_mb_per_sec", "16", "64", "Raise compaction throughput under write-heavy wide-column fingerprints.", 0.55)
+		add("concurrent_reads", "32", "64", "Increase concurrent reads for scan-bound reporting templates.", 0.52)
+	case engine == "clickhouse" || dialect == "clickhouse":
+		add("max_memory_usage", "10GB", "raise for rollups", "Analytical MergeTree queries need bounded but adequate memory.", 0.57)
+		add("max_threads", "auto", "match cores", "Right-size query threads for scan-heavy ClickHouse workloads.", 0.54)
+	case engine == "elasticsearch" || engine == "opensearch":
+		add("indices.memory.index_buffer_size", "10%", "15%", "Larger index buffer helps refresh-heavy search catalogs.", 0.5)
+		add("thread_pool.search.size", "default", "+2", "Slightly raise search thread pool for concurrent NL grounding lookups.", 0.48)
+	case engine == "neo4j" || dialect == "cypher":
+		add("dbms.memory.heap.max_size", "default", "+25%", "Graph traversals benefit from a larger heap under join-like path templates.", 0.52)
+		add("dbms.memory.pagecache.size", "default", "+25%", "Pin more graph pages for hot relationship scans.", 0.5)
+	case engine == "duckdb" || dialect == "duckdb":
+		add("threads", "auto", "match cores", "DuckDB analytical scans scale with thread count.", 0.58)
+		add("memory_limit", "60%", "70%", "Allow larger memory for local analytical joins.", 0.55)
+	case engine == "influxdb" || engine == "prometheus":
+		add("retention", "default", "right-size hot window", "Keep hot time-series window aligned with reporting fingerprint.", 0.5)
+		add("scrape/write buffer", "default", "raise under write-heavy", "Buffer bursts when write-heavy templates dominate.", 0.48)
 	default:
-		add("statement_timeout", "off", "30s", "Cap runaway analytical statements while continuous design experiments run.", 0.55)
-		add("max_connections", "100", "40", "Right-size connection pools for observed concurrent session signals.", 0.5)
+		add("statement_timeout", "off", "30s", "Cap runaway analytical statements while continuous design experiments run ("+cap.MaturityLabel+").", 0.5)
+		add("max_connections", "100", "40", "Right-size connection pools for observed concurrent session signals.", 0.48)
+		if cap.AutonomousOps == "degraded" || cap.AutonomousOps == "heuristic" {
+			add("ai_ops_mode", "unlabeled", cap.MaturityLabel, cap.degradeSummary("autonomous ops"), 0.45)
+		}
 	}
-	if fp.ScanHeavy > 0.5 {
+	if fp.ScanHeavy > 0.5 && (cap.QueryLanguage == "sql" || cap.QueryLanguage == "mongodb" || cap.QueryLanguage == "cql") {
 		add("planner_seqscan_bias", "default", "prefer_index_when_selective", "Scan-heavy fingerprint: prefer selective indexes and partial covering indexes.", 0.57)
 	}
 	return out
@@ -937,12 +997,20 @@ func continuousPhysicalDesign(cat catalog, fp workloadFingerprint, limit int) []
 		Benefit: "Warm-start configs track workload templates.", Cost: "Brief configuration reloads.",
 		Workload: fp.Label, Priority: "medium", Approval: "auto-suggest",
 	})
-	engine := strings.ToLower(cat.Engine)
-	if strings.Contains(engine, "postgres") || strings.Contains(engine, "mysql") || engine == "demo" {
+	engineID := resolveEngineID(cat, cat.Engine)
+	cap := engineCapabilityFor(engineID)
+	if cap.QueryLanguage == "sql" || cap.QueryLanguage == "mongodb" {
 		out = append(out, physicalDesignProposal{
-			Kind: "covering_index", Target: "status_amount", Detail: "Add covering indexes for status/amount dashboard predicates.",
+			Kind: "covering_index", Target: "status_amount", Detail: "Add covering indexes for status/amount dashboard predicates (" + cap.MaturityLabel + ").",
 			Benefit: "Index-only scans for rollup queries.", Cost: "Moderate storage.",
 			Workload: fp.Label, Priority: "medium", Objects: fp.HotTables, Approval: "human-confirm",
+		})
+	}
+	if cap.Family == "document" || cap.Family == "keyvalue" || cap.Family == "vector" || cap.Family == "graph" {
+		out = append(out, physicalDesignProposal{
+			Kind: "engine_specific_layout", Target: engineID, Detail: cap.degradeSummary("physical design"),
+			Benefit: "Keep design advice honest for non-SQL engines.", Cost: "Manual validation required.",
+			Workload: fp.Label, Priority: "low", Approval: "human-confirm",
 		})
 	}
 	if len(out) > limit {

@@ -1087,7 +1087,10 @@ function connectorGroups(items) {
 
 function connectorModeLabel(connector) {
   const maturity = window.AnalyzerUI?.connectorMaturity?.(connector);
-  if (maturity?.label) return maturity.label;
+  if (maturity?.label) {
+    if (connector.ai?.maturity_label) return `${maturity.label} · ${connector.ai.maturity_label}`;
+    return maturity.label;
+  }
   if (connector.mode === "compatible") return "SQL preset";
   if (connector.mode === "metadata") return "Metadata";
   return "";

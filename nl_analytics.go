@@ -18,11 +18,13 @@ CREATE INDEX IF NOT EXISTS nl_analytics_sessions_ws ON nl_analytics_sessions(wor
 `
 
 type schemaLinkHit struct {
-	Table   string   `json:"table"`
-	Columns []string `json:"columns,omitempty"`
-	FKs     []string `json:"foreign_keys,omitempty"`
-	Score   int      `json:"score"`
-	Reason  string   `json:"reason,omitempty"`
+	Table      string   `json:"table"`
+	Columns    []string `json:"columns,omitempty"`
+	FKs        []string `json:"foreign_keys,omitempty"`
+	Score      int      `json:"score"`
+	Reason     string   `json:"reason,omitempty"`
+	Samples    []string `json:"samples,omitempty"`
+	Confidence float64  `json:"confidence,omitempty"`
 }
 
 type nlAnalyticsRequest struct {
@@ -36,6 +38,8 @@ type nlAnalyticsRequest struct {
 	Execute       bool     `json:"execute,omitempty"`
 	Budget        int      `json:"schema_budget,omitempty"`
 	AllowedTables []string `json:"allowed_tables,omitempty"`
+	ForceRun      bool     `json:"force_run,omitempty"`
+	SkipExplain   bool     `json:"skip_explain,omitempty"`
 }
 
 type nlCorrectionAttempt struct {
@@ -46,22 +50,30 @@ type nlCorrectionAttempt struct {
 }
 
 type nlAnalyticsResult struct {
-	SessionID   string                `json:"session_id,omitempty"`
-	Dialect     string                `json:"dialect"`
-	Question    string                `json:"question"`
-	SchemaLinks []schemaLinkHit       `json:"schema_links"`
-	Glossary    []workspaceItem       `json:"glossary,omitempty"`
-	Plan        *reportPlan           `json:"plan,omitempty"`
-	SQL         string                `json:"sql,omitempty"`
-	Mongosh     string                `json:"mongosh,omitempty"`
-	Evidence    *reportData           `json:"evidence,omitempty"`
-	Chart       string                `json:"chart,omitempty"`
-	Answer      string                `json:"answer,omitempty"`
-	Corrections []nlCorrectionAttempt `json:"corrections,omitempty"`
-	Turns       []record              `json:"turns,omitempty"`
-	UsedObjects []string              `json:"used_objects,omitempty"`
-	Hits        []retrievalHit        `json:"hits,omitempty"`
-	Compressed  string                `json:"compressed_context,omitempty"`
+	SessionID        string                `json:"session_id,omitempty"`
+	Dialect          string                `json:"dialect"`
+	Question         string                `json:"question"`
+	SchemaLinks      []schemaLinkHit       `json:"schema_links"`
+	Glossary         []workspaceItem       `json:"glossary,omitempty"`
+	Plan             *reportPlan           `json:"plan,omitempty"`
+	SQL              string                `json:"sql,omitempty"`
+	Mongosh          string                `json:"mongosh,omitempty"`
+	Evidence         *reportData           `json:"evidence,omitempty"`
+	Chart            string                `json:"chart,omitempty"`
+	Answer           string                `json:"answer,omitempty"`
+	Corrections      []nlCorrectionAttempt `json:"corrections,omitempty"`
+	Turns            []record              `json:"turns,omitempty"`
+	UsedObjects      []string              `json:"used_objects,omitempty"`
+	Hits             []retrievalHit        `json:"hits,omitempty"`
+	Compressed       string                `json:"compressed_context,omitempty"`
+	Confidence       float64               `json:"confidence,omitempty"`
+	Ambiguous        bool                  `json:"ambiguous,omitempty"`
+	ClarifyQuestion  string                `json:"clarify_question,omitempty"`
+	ExamplesUsed     []nlFewShotExample    `json:"examples_used,omitempty"`
+	Decomposition    []nlSubQuestion       `json:"decomposition,omitempty"`
+	AllowListReject  string                `json:"allow_list_reject,omitempty"`
+	RejectedTables   []string              `json:"rejected_tables,omitempty"`
+	ExplainNotes     []string              `json:"explain_notes,omitempty"`
 }
 
 func normalizeSQLDialect(engine, requested string) string {
@@ -182,7 +194,7 @@ func uniqueStrings(values []string) []string {
 }
 
 func renderDialectSQL(dialect string, plan reportPlan, command reportCommand) string {
-	if command.SQL != "" && (dialect == "sqlite" || dialect == "mysql" || dialect == "postgresql") {
+	if command.SQL != "" && (dialect == "sqlite" || dialect == "mysql" || dialect == "postgresql" || dialect == "bigquery" || dialect == "snowflake" || dialect == "sqlserver") {
 		return adaptSQLDialect(command.SQL, dialect)
 	}
 	if dialect == "mongodb" {
@@ -192,6 +204,8 @@ func renderDialectSQL(dialect string, plan reportPlan, command reportCommand) st
 		switch dialect {
 		case "mysql":
 			return "`" + strings.ReplaceAll(name, "`", "``") + "`"
+		case "bigquery":
+			return "`" + strings.ReplaceAll(name, "`", "") + "`"
 		case "sqlserver":
 			return "[" + strings.ReplaceAll(name, "]", "]]") + "]"
 		default:
@@ -235,15 +249,8 @@ func adaptSQLDialect(sql, dialect string) string {
 		return strings.ReplaceAll(sql, `"`, "`")
 	case "postgresql", "sqlite":
 		return sql
-	case "sqlserver":
-		out := strings.ReplaceAll(sql, `"`, "")
-		if strings.Contains(strings.ToUpper(out), " LIMIT ") {
-			out = strings.Replace(out, "SELECT ", "SELECT TOP (100) ", 1)
-			out = strings.Split(out, " LIMIT ")[0]
-		}
-		return out
-	case "bigquery", "snowflake":
-		return sql
+	case "sqlserver", "bigquery", "snowflake":
+		return adaptSQLDialectDeep(sql, dialect)
 	default:
 		return sql
 	}
@@ -473,8 +480,17 @@ func (s *appState) runNLAnalytics(ctx context.Context, input nlAnalyticsRequest)
 	scoped, names = filterCatalogByAllowed(scoped, input.AllowedTables)
 	result.Glossary = glossary
 	result.UsedObjects = names
-	result.SchemaLinks = filterSchemaLinksByAllowed(linkSchemaObjects(scoped, result.Question, glossary), input.AllowedTables)
+	links := linkSchemaObjectsAdvanced(scoped, result.Question, glossary, hits)
+	links = filterSchemaLinksByAllowed(links, input.AllowedTables)
+	links = s.attachNLSampleValues(ctx, input, scoped, links)
+	result.SchemaLinks = links
+	assessment := assessSchemaLinkConfidence(links)
+	result.Confidence = assessment.Confidence
+	result.Ambiguous = assessment.Ambiguous
+	result.ClarifyQuestion = assessment.Clarify
 	result.Dialect = normalizeSQLDialect(scoped.Engine, input.Dialect)
+	result.Decomposition = decomposeNLQuestion(result.Question, links)
+	result.ExamplesUsed = s.nlFewShotExamples(ctx, result.Question, 3)
 	if input.Action == "link" {
 		if input.Session != "" {
 			result.SessionID = input.Session
@@ -486,6 +502,17 @@ func (s *appState) runNLAnalytics(ctx context.Context, input nlAnalyticsRequest)
 	}
 	if len(scoped.Objects) == 0 {
 		result.Answer = "Which table, column, or metric should I use?"
+		result.Ambiguous = true
+		result.ClarifyQuestion = result.Answer
+		return result, nil
+	}
+	if assessment.Ambiguous && input.Execute && !input.ForceRun && len(input.AllowedTables) == 0 && input.Action != "correct" {
+		result.Answer = assessment.Clarify
+		result.Corrections = append(result.Corrections, nlCorrectionAttempt{
+			Attempt: 0, Status: "clarify", Detail: assessment.Clarify,
+		})
+		sessionID, turns, _ := s.saveNLAnalyticsTurn(ctx, input, result)
+		result.SessionID, result.Turns = sessionID, turns
 		return result, nil
 	}
 
@@ -497,6 +524,28 @@ func (s *appState) runNLAnalytics(ctx context.Context, input nlAnalyticsRequest)
 		maxLoops = 5
 	}
 
+	fewShotText := formatFewShotPrompt(result.ExamplesUsed)
+	decompText := formatDecompositionPrompt(result.Decomposition)
+	sampleContext := ""
+	for _, hit := range links {
+		if len(hit.Samples) == 0 {
+			continue
+		}
+		sampleContext += hit.Table + " samples: " + strings.Join(hit.Samples, ", ") + "\n"
+		if len(sampleContext) > 600 {
+			break
+		}
+	}
+	if sampleContext != "" {
+		docs = append(docs, contextDocument{Name: "Linked column sample values", Text: strings.TrimSpace(sampleContext)})
+	}
+	if fewShotText != "" {
+		docs = append(docs, contextDocument{Name: "Few-shot NL→SQL examples", Text: fewShotText})
+	}
+	if decompText != "" {
+		docs = append(docs, contextDocument{Name: "Query decomposition", Text: decompText})
+	}
+
 	draftInput := reportDraftInput{
 		Description: result.Question,
 		Snapshot:    input.Snapshot,
@@ -505,20 +554,33 @@ func (s *appState) runNLAnalytics(ctx context.Context, input nlAnalyticsRequest)
 		Context:     docs,
 		Demo:        scoped.DemoID == "demo-mongodb",
 	}
-	if sessionMemory != "" {
-		draftInput.PreviousRequest = "Prior multi-turn session memory (untrusted reference):\n" + sessionMemory
-	}
+	draftInput.PreviousRequest = mergeDraftContext(
+		func() string {
+			if sessionMemory == "" {
+				return ""
+			}
+			return "Prior multi-turn session memory (untrusted reference):\n" + sessionMemory
+		}(),
+		fewShotText,
+		decompText,
+	)
 	var draft reportDraft
 	var lastErr error
 	for attempt := 1; attempt <= maxLoops; attempt++ {
 		correction := nlCorrectionAttempt{Attempt: attempt, Status: "running"}
 		if attempt > 1 && lastErr != nil {
 			rewrite := "Previous attempt failed: " + lastErr.Error() + ". Rewrite a safer validated plan."
-			if sessionMemory != "" {
-				draftInput.PreviousRequest = "Prior multi-turn session memory (untrusted reference):\n" + sessionMemory + "\n\n" + rewrite
-			} else {
-				draftInput.PreviousRequest = rewrite
-			}
+			draftInput.PreviousRequest = mergeDraftContext(
+				func() string {
+					if sessionMemory == "" {
+						return ""
+					}
+					return "Prior multi-turn session memory (untrusted reference):\n" + sessionMemory
+				}(),
+				fewShotText,
+				decompText,
+				rewrite,
+			)
 			correction.Detail = "Rewriting after: " + lastErr.Error()
 		}
 		draft, err = draftConfigured(ctx, draftInput)
@@ -549,8 +611,14 @@ func (s *appState) runNLAnalytics(ctx context.Context, input nlAnalyticsRequest)
 		}
 		if allowErr := enforceAllowedTables(draft.Plan, input.AllowedTables, scoped.Objects); allowErr != nil {
 			lastErr = allowErr
+			msg, rejected := allowListRejectDetail(allowErr, input.AllowedTables)
+			result.AllowListReject = msg
+			result.RejectedTables = rejected
+			if draft.Plan != nil && draft.Plan.Table != "" {
+				result.RejectedTables = uniqueStrings(append(result.RejectedTables, draft.Plan.Table))
+			}
 			correction.Status = "rejected"
-			correction.Detail = allowErr.Error()
+			correction.Detail = "Allow-list reject: " + msg
 			result.Corrections = append(result.Corrections, correction)
 			continue
 		}
@@ -596,6 +664,33 @@ func (s *appState) runNLAnalytics(ctx context.Context, input nlAnalyticsRequest)
 			result.Corrections = append(result.Corrections, correction)
 			continue
 		}
+		if !input.SkipExplain {
+			explainNotes, explainErr := nlExplainBeforeExecute(ctx, s, reportInput)
+			if len(explainNotes) > 0 {
+				result.ExplainNotes = append(result.ExplainNotes, explainNotes...)
+			}
+			if explainErr != nil {
+				lastErr = explainErr
+				correction.Status = "explain_failed"
+				correction.Detail = explainErr.Error()
+				result.Corrections = append(result.Corrections, correction)
+				draftInput.PreviousRequest = mergeDraftContext(
+					func() string {
+						if sessionMemory == "" {
+							return ""
+						}
+						return "Prior multi-turn session memory (untrusted reference):\n" + sessionMemory
+					}(),
+					fewShotText,
+					decompText,
+					"EXPLAIN rejected the previous SQL: "+explainErr.Error()+". Fix identifiers, filters, or joins.",
+				)
+				continue
+			}
+			if len(explainNotes) > 0 {
+				correction.Detail = strings.TrimSpace(correction.Detail + " · " + explainNotes[0])
+			}
+		}
 		queryCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 		data, runErr := buildReport(queryCtx, scaleSource(reportInput))
 		cancel()
@@ -611,10 +706,21 @@ func (s *appState) runNLAnalytics(ctx context.Context, input nlAnalyticsRequest)
 			correction.Status = "empty"
 			correction.Detail = "No rows returned; rewriting"
 			result.Corrections = append(result.Corrections, correction)
-			draftInput.PreviousRequest = "The previous plan returned no rows. Choose a broader grouping or different filters."
-			if sessionMemory != "" {
-				draftInput.PreviousRequest = "Prior multi-turn session memory (untrusted reference):\n" + sessionMemory + "\n\n" + draftInput.PreviousRequest
+			emptyHint := "The previous plan returned no rows. Choose a broader grouping or different filters."
+			if len(sampleContext) > 0 {
+				emptyHint += " Known sample values: " + trimInvestigationText(sampleContext, 240)
 			}
+			draftInput.PreviousRequest = mergeDraftContext(
+				func() string {
+					if sessionMemory == "" {
+						return ""
+					}
+					return "Prior multi-turn session memory (untrusted reference):\n" + sessionMemory
+				}(),
+				fewShotText,
+				decompText,
+				emptyHint,
+			)
 			continue
 		}
 		if data.Chart == "" {
@@ -625,6 +731,8 @@ func (s *appState) runNLAnalytics(ctx context.Context, input nlAnalyticsRequest)
 		result.SQL = data.SQL
 		if result.SQL == "" {
 			result.SQL = renderDialectSQL(result.Dialect, *draft.Plan, reportCommand{SQL: data.SQL, Mongosh: data.Mongosh})
+		} else {
+			result.SQL = adaptSQLDialect(result.SQL, result.Dialect)
 		}
 		result.Mongosh = data.Mongosh
 		correction.Status = "success"
@@ -647,7 +755,11 @@ func (s *appState) runNLAnalytics(ctx context.Context, input nlAnalyticsRequest)
 		return result, nil
 	}
 	if lastErr != nil {
-		result.Answer = "Could not produce a successful plan after self-correction: " + lastErr.Error()
+		if result.AllowListReject != "" {
+			result.Answer = "Allow-list rejected the plan: " + result.AllowListReject + ". Confirm different tables or widen the allow-list."
+		} else {
+			result.Answer = "Could not produce a successful plan after self-correction: " + lastErr.Error()
+		}
 		return result, nil
 	}
 	return result, errors.New("self-correction exhausted without a usable plan")

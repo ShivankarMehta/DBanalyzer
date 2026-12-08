@@ -282,26 +282,67 @@
         .filter(Boolean);
     }
 
-    function showNLLinkConfirm(links) {
+    function showNLLinkConfirm(links, meta = {}) {
       const host = get("nl-link-confirm");
       const list = get("nl-link-confirm-list");
+      const conf = get("nl-link-confidence");
       if (!host || !list) return;
       pendingNLLinks = links || [];
       list.replaceChildren();
       if (!pendingNLLinks.length) {
         host.hidden = true;
+        if (conf) conf.textContent = "";
         return;
       }
       host.hidden = false;
+      if (conf) {
+        const pct = meta.confidence != null ? ` · confidence ${(Number(meta.confidence) * 100).toFixed(0)}%` : "";
+        conf.textContent = meta.ambiguous
+          ? `Ambiguous links${pct}. Confirm carefully before run.`
+          : `Link confidence looks usable${pct}.`;
+      }
       for (const hit of pendingNLLinks) {
         const row = node("label", undefined, "check");
         const box = document.createElement("input");
         box.type = "checkbox";
         box.value = hit.table;
         box.checked = true;
-        row.append(box, document.createTextNode(` ${hit.table} · score ${hit.score ?? 0}${(hit.columns || []).length ? " · " + hit.columns.join(", ") : ""}`));
+        const confBadge = hit.confidence != null ? ` · ${(Number(hit.confidence) * 100).toFixed(0)}%` : "";
+        const samples = (hit.samples || []).length ? ` · samples ${hit.samples.slice(0, 3).join(", ")}` : "";
+        row.append(box, document.createTextNode(` ${hit.table} · score ${hit.score ?? 0}${confBadge}${(hit.columns || []).length ? " · " + hit.columns.join(", ") : ""}${samples}`));
         list.append(row);
       }
+    }
+
+    function showNLAllowReject(result) {
+      const host = get("nl-allow-reject");
+      const detail = get("nl-allow-reject-detail");
+      if (!host || !detail) return;
+      if (!result?.allow_list_reject) {
+        host.hidden = true;
+        detail.textContent = "";
+        return;
+      }
+      host.hidden = false;
+      const rejected = (result.rejected_tables || []).filter(Boolean).join(", ");
+      detail.textContent = rejected
+        ? `${result.allow_list_reject} (off-list: ${rejected})`
+        : result.allow_list_reject;
+    }
+
+    function showNLClarify(result) {
+      const host = get("nl-clarify-banner");
+      const detail = get("nl-clarify-detail");
+      if (!host || !detail) return;
+      const blocked = Boolean(result?.clarify_question || result?.ambiguous || (result?.corrections || []).some((item) => item.status === "clarify"));
+      const ran = Boolean(result?.evidence?.rows?.length || (result?.sql && result?.plan && !result?.ambiguous));
+      if (!blocked || ran) {
+        host.hidden = true;
+        detail.textContent = "";
+        return;
+      }
+      host.hidden = false;
+      detail.textContent = result.clarify_question || result.answer || "Confirm schema links before running.";
     }
 
     function renderNLChart(evidence, chartType) {
@@ -335,20 +376,53 @@
     function renderNLResults(result) {
       const out = get("nl-analytics-results");
       out.replaceChildren();
+      showNLAllowReject(result);
+      showNLClarify(result);
       if (result.session_id && nlForm.elements.session_id) {
         nlForm.elements.session_id.value = result.session_id;
         updateNLSessionLabel(result.session_id);
       }
       renderNLTurnHistory(result.turns);
+      if (result.confidence != null || result.ambiguous) {
+        const badge = node("p", `Link confidence: ${result.confidence != null ? (Number(result.confidence) * 100).toFixed(0) + "%" : "n/a"}${result.ambiguous ? " · ambiguous — confirm before run" : ""}`, "scale-note");
+        out.append(badge);
+      }
       out.append(node("h3", "Schema links"));
       out.append(tableFromRows(
-        ["Table", "Columns", "FKs", "Score"],
-        (result.schema_links || []).map((hit) => [hit.table, (hit.columns || []).join(", "), (hit.foreign_keys || []).join(", "), hit.score]),
+        ["Table", "Columns", "Samples", "FKs", "Score", "Conf"],
+        (result.schema_links || []).map((hit) => [
+          hit.table,
+          (hit.columns || []).join(", "),
+          (hit.samples || []).slice(0, 4).join(", "),
+          (hit.foreign_keys || []).join(", "),
+          hit.score,
+          hit.confidence != null ? `${(Number(hit.confidence) * 100).toFixed(0)}%` : "",
+        ]),
       ));
+      if (result.decomposition?.length) {
+        out.append(node("h3", "Query decomposition"));
+        out.append(tableFromRows(
+          ["Step", "Sub-question", "Focus"],
+          result.decomposition.map((step) => [step.step, step.question, step.focus || ""]),
+        ));
+      }
+      if (result.examples_used?.length) {
+        out.append(node("h3", "Examples used"));
+        out.append(tableFromRows(
+          ["Question", "SQL", "Score"],
+          result.examples_used.map((ex) => [ex.question, ex.sql || "", Number(ex.score || 0).toFixed(2)]),
+        ));
+      }
       if (result.plan) {
         out.append(node("h3", "Plan"), node("pre", JSON.stringify(result.plan, null, 2)));
       }
       if (result.sql) out.append(node("h3", `SQL (${result.dialect || "auto"})`), node("pre", result.sql));
+      if (result.explain_notes?.length) {
+        out.append(node("h3", "EXPLAIN gate"));
+        const list = node("ul");
+        for (const note of result.explain_notes.slice(0, 6)) list.append(node("li", note));
+        out.append(list);
+      }
       if (result.corrections?.length) {
         out.append(node("h3", "Self-correction loop"));
         out.append(tableFromRows(
@@ -382,7 +456,7 @@
         }));
       } else if (window.AnalyzerUI?.attachTrust) {
         window.AnalyzerUI.attachTrust(node, out, {
-          lines: ["NL analytics used schema linking, Retrieval AI context when available, and a validated report path.", "Confirmed allow-lists reject off-link tables before execute."],
+          lines: ["NL analytics used hybrid schema linking, few-shot memory, EXPLAIN gating, and allow-list enforcement.", "Ambiguous links clarify before run unless Force run is enabled."],
           open: true,
         });
       }
@@ -401,6 +475,7 @@
         question: data.question,
         dialect: data.dialect || undefined,
         session_id: data.session_id || undefined,
+        force_run: Boolean(nlForm.elements.force_run?.checked),
         ...reportSource,
         ...extra,
       };
@@ -418,13 +493,20 @@
         if (mode === "guided") {
           const result = await callNLAnalytics("link");
           if (!result) return;
-          showNLLinkConfirm(result.schema_links || []);
-          status.textContent = "Select tables to allow, then Confirm & plan or Confirm & run.";
+          showNLLinkConfirm(result.schema_links || [], result);
+          status.textContent = result.ambiguous
+            ? "Ambiguous links — confirm tables carefully, then plan or run."
+            : "Select tables to allow, then Confirm & plan or Confirm & run.";
           return;
         }
         get("nl-link-confirm").hidden = true;
-        await callNLAnalytics(mode === "ask" ? "ask" : mode);
-        status.textContent = "NL analytics complete.";
+        const result = await callNLAnalytics(mode === "ask" ? "ask" : mode);
+        if (result?.ambiguous && !result?.evidence && !result?.sql) {
+          status.textContent = "Clarification required before run.";
+          showNLLinkConfirm(result.schema_links || [], result);
+          return;
+        }
+        status.textContent = result?.allow_list_reject ? "Allow-list rejected the plan." : "NL analytics complete.";
       } catch (error) {
         status.textContent = error.message;
       }
@@ -438,7 +520,11 @@
         return;
       }
       try {
-        await callNLAnalytics(action, { allowed_tables: allowed });
+        const result = await callNLAnalytics(action, { allowed_tables: allowed });
+        if (result?.allow_list_reject) {
+          status.textContent = "Allow-list rejected — adjust confirmed tables.";
+          return;
+        }
         status.textContent = action === "plan" ? "Plan ready. Confirm & run when ready." : "NL analytics complete.";
       } catch (error) {
         status.textContent = error.message;
@@ -458,7 +544,7 @@
         if (mode === "guided") {
           const result = await callNLAnalytics("link");
           if (!result) return;
-          showNLLinkConfirm(result.schema_links || []);
+          showNLLinkConfirm(result.schema_links || [], result);
           status.textContent = "Continue: confirm tables for this follow-up, then run.";
           return;
         }
@@ -473,6 +559,8 @@
       updateNLSessionLabel("");
       renderNLTurnHistory([]);
       get("nl-link-confirm").hidden = true;
+      showNLAllowReject(null);
+      showNLClarify(null);
       get("nl-analytics-results")?.replaceChildren();
       get("nl-analytics-status").textContent = "Started a new session.";
     });

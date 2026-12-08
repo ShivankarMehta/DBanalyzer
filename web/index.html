@@ -1377,19 +1377,19 @@
       </section>
       <section id="panel-nl-analytics" data-tool="ai" role="tabpanel" aria-labelledby="tab-nl-analytics" hidden>
         <h2>Natural language analytics</h2>
-        <p class="section-guide">Default flow: link tables → confirm allow-list → plan → run. Session memory conditions follow-up drafts; charts render from evidence.</p>
+        <p class="section-guide">Default flow: link tables → confirm allow-list → plan → run. Ambiguous links ask for clarification; EXPLAIN gates the rewrite loop; few-shot and sample values condition drafts.</p>
         <form id="nl-analytics-form" class="workspace-card">
           <label>Question <textarea name="question" maxlength="2000" required placeholder="Which customers placed the most orders?"></textarea></label>
           <label>Dialect
             <select name="dialect">
               <option value="">Auto from source</option>
-              <option value="sqlite">SQLite</option>
-              <option value="mysql">MySQL / MariaDB</option>
-              <option value="postgresql">PostgreSQL</option>
-              <option value="sqlserver">SQL Server</option>
-              <option value="bigquery">BigQuery</option>
-              <option value="snowflake">Snowflake</option>
-              <option value="mongodb">MongoDB</option>
+              <option value="sqlite">SQLite (supported)</option>
+              <option value="mysql">MySQL / MariaDB (supported)</option>
+              <option value="postgresql">PostgreSQL (supported)</option>
+              <option value="sqlserver">SQL Server (hardened)</option>
+              <option value="bigquery">BigQuery (hardened)</option>
+              <option value="snowflake">Snowflake (hardened)</option>
+              <option value="mongodb">MongoDB (supported)</option>
             </select>
           </label>
           <label>Mode
@@ -1400,6 +1400,7 @@
               <option value="link">Schema link only</option>
             </select>
           </label>
+          <label class="check"><input type="checkbox" name="force_run" value="1"> Force run when links are ambiguous</label>
           <input type="hidden" name="session_id" value="">
           <p id="nl-session-label" class="scale-note">Session: none yet</p>
           <div class="report-actions">
@@ -1414,12 +1415,23 @@
         </div>
         <div id="nl-link-confirm" class="workspace-card" hidden>
           <h3>Confirm schema links</h3>
-          <p class="scale-note">Select tables allowed for the plan, then confirm to draft and execute.</p>
+          <p id="nl-link-confidence" class="scale-note"></p>
+          <p class="scale-note">Select tables allowed for the plan, then confirm to draft and execute. Off-list tables are rejected before execute.</p>
           <div id="nl-link-confirm-list"></div>
           <div class="report-actions">
             <button type="button" id="nl-confirm-plan">Confirm &amp; plan</button>
             <button type="button" id="nl-confirm-run">Confirm &amp; run</button>
           </div>
+        </div>
+        <div id="nl-allow-reject" class="workspace-card" hidden role="alert">
+          <h3>Allow-list rejected</h3>
+          <p id="nl-allow-reject-detail"></p>
+          <p class="scale-note">Widen the confirmed tables or pick a different plan focus, then confirm again.</p>
+        </div>
+        <div id="nl-clarify-banner" class="workspace-card" hidden role="status">
+          <h3>Clarification needed</h3>
+          <p id="nl-clarify-detail"></p>
+          <p class="scale-note">Confirm tables in guided mode, or enable Force run for one-click Ask.</p>
         </div>
         <p id="nl-analytics-status" role="status"></p>
         <div id="nl-analytics-results"></div>

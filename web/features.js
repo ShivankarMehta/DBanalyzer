@@ -1174,6 +1174,174 @@
     });
   }
 
+  const dataDBAForm = document.getElementById("data-dba-agents-form");
+  if (dataDBAForm) {
+    async function postDataDBADecision(action, { kind, title, payload }) {
+      return post("/data-dba-agents", {
+        action,
+        snapshot_id: schema?.snapshot_id,
+        kind,
+        title,
+        payload: payload || {},
+        ...reportSource,
+      });
+    }
+
+    function dataDBADecisionCard({ kind, title, gain, detail, payload }) {
+      const card = node("article", undefined, "ops-card");
+      card.append(node("p", kind, "direction-kicker"), node("h4", title));
+      if (gain) card.append(node("p", gain, "estimated-gain"));
+      if (detail) card.append(node("p", detail));
+      const actions = node("div", undefined, "report-actions");
+      const approve = node("button", "Approve");
+      const ignore = node("button", "Ignore");
+      approve.type = "button";
+      approve.className = "workspace-connections";
+      ignore.type = "button";
+      approve.addEventListener("click", async () => {
+        const ok = window.AnalyzerUI?.confirmWrite
+          ? await window.AnalyzerUI.confirmWrite({
+            title: "Confirm Data/DBA approval",
+            detail: `Approve ${kind}: ${title}. Records human intent only — agents do not apply DDL/DML.`,
+            payload,
+            confirmLabel: "Approve",
+          })
+          : window.confirm(`Approve ${title}?`);
+        if (!ok) {
+          get("data-dba-agents-status").textContent = "Approval cancelled.";
+          return;
+        }
+        try {
+          const result = await postDataDBADecision("approve", { kind, title, payload });
+          card.classList.add("ops-card-approved");
+          approve.disabled = true;
+          ignore.disabled = true;
+          get("data-dba-agents-status").textContent = result.summary || `Approved ${kind}: ${title}.`;
+        } catch (error) {
+          get("data-dba-agents-status").textContent = error.message;
+        }
+      });
+      ignore.addEventListener("click", async () => {
+        try {
+          const result = await postDataDBADecision("ignore", { kind, title, payload });
+          card.classList.add("ops-card-ignored");
+          approve.disabled = true;
+          ignore.disabled = true;
+          get("data-dba-agents-status").textContent = result.summary || `Ignored ${kind}: ${title}.`;
+        } catch (error) {
+          get("data-dba-agents-status").textContent = error.message;
+        }
+      });
+      actions.append(approve, ignore);
+      card.append(actions);
+      return card;
+    }
+
+    dataDBAForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const status = get("data-dba-agents-status");
+      const out = get("data-dba-agents-results");
+      const data = Object.fromEntries(new FormData(dataDBAForm));
+      if (!schema?.snapshot_id && data.action !== "history") {
+        status.textContent = "Inspect a source first.";
+        return;
+      }
+      status.textContent = "Running Data/DBA agents…";
+      out.replaceChildren();
+      try {
+        const result = await post("/data-dba-agents", {
+          action: data.action || "run",
+          mode: data.mode || "full",
+          snapshot_id: schema?.snapshot_id,
+          question: data.question || undefined,
+          ...reportSource,
+        });
+        if (result.summary) out.append(node("p", result.summary));
+        if (result.next_step) out.append(node("p", `Next: ${result.next_step}`, "scale-note"));
+        if (result.run_id) out.append(node("p", `Run: ${result.run_id}`, "scale-note"));
+        if (result.plan?.length) {
+          out.append(node("h3", "Planner checklist"));
+          const list = node("ol");
+          for (const step of result.plan) {
+            list.append(node("li", `${step.title} · ${step.role}: ${step.status}${step.detail ? " — " + step.detail : ""}`));
+          }
+          out.append(list);
+        }
+        if (result.agents?.length) {
+          out.append(node("h3", "Agent roles"));
+          out.append(tableFromRows(
+            ["Role", "Status", "Confidence", "Finding"],
+            result.agents.map((item) => [item.role, item.status, Number(item.confidence || 0).toFixed(2), item.finding || ""]),
+          ));
+        }
+        if (result.prep?.length) {
+          out.append(node("h3", "Prep / clean proposals"));
+          const grid = node("div", undefined, "ops-card-grid");
+          for (const item of result.prep) {
+            grid.append(dataDBADecisionCard({
+              kind: `${item.kind}${item.question_aware ? " · question-aware" : ""}`,
+              title: `${item.table}.${item.column || "*"} · ${item.action}`,
+              gain: item.priority || `Confidence ${Number(item.confidence || 0).toFixed(2)}`,
+              detail: item.detail,
+              payload: item,
+            }));
+          }
+          out.append(grid);
+        }
+        if (result.ops) {
+          out.append(node("h3", "Monitor / repair (autonomous ops)"));
+          if (result.ops.summary) out.append(node("p", result.ops.summary));
+          if (result.ops.anomalies?.length) {
+            out.append(anomalyTimeline(result.ops.anomalies, result.ops.agents, result.ops.repairs));
+          } else if (result.ops.repairs?.length) {
+            out.append(anomalyTimeline([{ kind: "repair", severity: "info", detail: "Repair playbooks", repairs: result.ops.repairs }], result.ops.agents, result.ops.repairs));
+          }
+          const openOps = node("button", "Open Autonomous ops");
+          openOps.type = "button";
+          openOps.addEventListener("click", () => {
+            document.querySelector('[data-workspace-target="tab-autonomous-ops"]')?.click();
+          });
+          out.append(openOps);
+        }
+        if (result.report) {
+          out.append(node("h3", "Agent report"));
+          out.append(node("pre", result.report));
+        }
+        if (result.investigation?.answer) {
+          out.append(node("h3", "Investigation answer"));
+          out.append(node("p", result.investigation.answer));
+          if (result.investigation.sql) out.append(node("pre", result.investigation.sql));
+        }
+        if (result.decisions?.length) {
+          out.append(node("h3", "Decisions"));
+          out.append(tableFromRows(
+            ["Decision", "Kind", "Title", "When"],
+            result.decisions.map((item) => [item.decision, item.kind, item.title, item.created_at || ""]),
+          ));
+        }
+        if (result.history?.length) {
+          out.append(node("h3", "History"));
+          out.append(tableFromRows(
+            ["Kind", "ID", "Mode", "Detail", "When"],
+            result.history.map((item) => [item.kind, item.id, item.mode || "", item.detail || "", item.updated || ""]),
+          ));
+        }
+        if (window.AnalyzerUI?.attachTrust) {
+          window.AnalyzerUI.attachTrust(node, out, {
+            lines: [
+              "Data/DBA agents: planner → prep/clean workers → monitor/repair (reuses autonomous ops) → report (reuses investigation).",
+              "Approve records human intent only; Dry-run / Change center still own apply paths.",
+            ],
+            open: true,
+          });
+        }
+        status.textContent = result.summary || "Data/DBA agents complete.";
+      } catch (error) {
+        status.textContent = error.message;
+      }
+    });
+  }
+
   const offlineCache = document.getElementById("offline-cache-snapshot");
   if (offlineCache) {
     offlineCache.addEventListener("click", async () => {

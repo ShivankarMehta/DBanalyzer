@@ -155,6 +155,7 @@
       <div class="workspace-tool-list" role="tablist" aria-label="AI tools" data-tool-area="assistant" hidden>
         <button type="button" role="tab" id="tab-chat" data-tool="ai" aria-selected="false" aria-controls="panel-chat" tabindex="-1">Database Assistant</button>
         <button type="button" role="tab" id="tab-investigation" data-tool="ai" aria-selected="false" aria-controls="panel-investigation" tabindex="-1">Guided investigation</button>
+        <button type="button" role="tab" id="tab-data-dba-agents" data-tool="ai" aria-selected="false" aria-controls="panel-data-dba-agents" tabindex="-1">Data/DBA agents</button>
         <button type="button" role="tab" id="tab-nl-analytics" data-tool="ai" aria-selected="false" aria-controls="panel-nl-analytics" tabindex="-1">NL analytics</button>
         <button type="button" role="tab" id="tab-retrieval-ai" data-tool="ai" aria-selected="false" aria-controls="panel-retrieval-ai" tabindex="-1">Retrieval AI</button>
         <button type="button" role="tab" id="tab-advisor" data-tool="ai" aria-selected="false" aria-controls="panel-advisor" tabindex="-1">Database Advisor</button>
@@ -291,6 +292,21 @@
           <div><dt>Learned cardinality &amp; rewrite</dt><dd>FK-aware cardinality priors steer join-order hints and safe SQL rewrite suggestions.</dd></div>
           <div><dt>Anomaly → multi-agent RCA</dt><dd>Detect regressions, run chief/resource/SQL/storage experts, and surface repair playbooks with approval gates.</dd></div>
           <div><dt>Continuous physical design</dt><dd>Fingerprint templates and keep index/MV/partition proposals aligned as the workload drifts.</dd></div>
+        </dl>
+      </section>
+      <section class="product-section" aria-labelledby="home-data-dba-agents-title">
+        <div class="heading">
+          <div>
+            <h3 id="home-data-dba-agents-title">Data / DBA multi-agents</h3>
+            <p>Planner → workers → monitor loop for prep/clean, monitor/repair planning, and evidence reports — with human Approve before apply.</p>
+          </div>
+          <button type="button" data-workspace-target="tab-data-dba-agents">Open Data/DBA agents</button>
+        </div>
+        <dl class="home-optimization-grid">
+          <div><dt>Planner roles</dt><dd>ROMAS/Data Agent-style planner assigns prep, clean, monitor, repair, and report workers for the selected mode.</dd></div>
+          <div><dt>Prep &amp; clean</dt><dd>Question-aware AutoPrep/CleanAgent proposals reuse quality rules for standardization, nulls, and enums.</dd></div>
+          <div><dt>Monitor &amp; repair</dt><dd>Reuses Autonomous ops detect/diagnose/repair playbooks instead of duplicating RCA engines.</dd></div>
+          <div><dt>Report + Approve</dt><dd>Packages investigation evidence into a report; Approve records intent only — Change center / Dry-run still apply.</dd></div>
         </dl>
       </section>
       <section class="product-section" aria-labelledby="home-optimization-title">
@@ -1362,6 +1378,35 @@
         </form>
         <p id="source-compare-status" role="status"></p>
         <div id="source-compare-results"></div>
+      </section>
+      <section id="panel-data-dba-agents" data-tool="ai" role="tabpanel" aria-labelledby="tab-data-dba-agents" hidden>
+        <h2>Data / DBA multi-agents</h2>
+        <p class="section-guide">Lean shared runtime: planner drafts roles, workers reuse quality + autonomous ops + investigation, monitor flags human Approve. Inspired by DB-GPT/ROMAS, Data Agent, CleanAgent, and AutoPrep.</p>
+        <form id="data-dba-agents-form" class="workspace-card">
+          <label>Action
+            <select name="action">
+              <option value="run">Full planner → workers → monitor</option>
+              <option value="plan">Planner only</option>
+              <option value="prep">Prep / clean proposals</option>
+              <option value="monitor">Monitor / detect</option>
+              <option value="repair">Repair planning</option>
+              <option value="report">Evidence report</option>
+              <option value="history">History / decisions</option>
+            </select>
+          </label>
+          <label>Mode
+            <select name="mode">
+              <option value="full">Full</option>
+              <option value="prep">Prep / clean</option>
+              <option value="monitor">Monitor / repair</option>
+              <option value="report">Report</option>
+            </select>
+          </label>
+          <label>Question / cue <textarea name="question" maxlength="500" placeholder="customer email quality, orders anomalies…"></textarea></label>
+          <button type="submit">Run Data/DBA agents</button>
+        </form>
+        <p id="data-dba-agents-status" role="status"></p>
+        <div id="data-dba-agents-results" class="ai4db-results"></div>
       </section>
       <section id="panel-investigation" data-tool="ai" role="tabpanel" aria-labelledby="tab-investigation" hidden>
         <h2>Guided investigation</h2>

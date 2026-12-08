@@ -444,7 +444,7 @@ func handlerWithPolicy(address string, policy *hostedPolicy, states ...*appState
 		case "/ask", "/chat", "/chat-data", "/report-draft", "/product-help", "/analysis", "/analysis-jobs",
 			"/health-explain", "/database-advisor", "/document-upload", "/document-question", "/financial-dashboard-draft",
 			"/financial-dashboard-explain", "/store-demo-explain", "/database-runner", "/transfer-runs", "/transfer-preview",
-			"/relational-vector-search", "/relational-vector-index", "/report", "/nl-analytics", "/retrieval-ai", "/investigation", "/autonomous-ops":
+			"/relational-vector-search", "/relational-vector-index", "/report", "/nl-analytics", "/retrieval-ai", "/investigation", "/autonomous-ops", "/data-dba-agents":
 			defer func() { logAIEvent(r.Context(), "tool.call", r.URL.Path, fmt.Sprint(responseStatus)) }()
 		}
 		if governedMode() && !permittedGovernedRoute(r.URL.Path) {
@@ -848,6 +848,15 @@ func handlerWithPolicy(address string, policy *hostedPolicy, states ...*appState
 			ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
 			defer cancel()
 			result, err = state.runAutonomousOps(ctx, input)
+		case "/data-dba-agents":
+			var input dataDBARequest
+			if state == nil || body.Decode(&input) != nil {
+				fail(400, "Invalid Data/DBA agents request.")
+				return
+			}
+			ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
+			defer cancel()
+			result, err = state.runDataDBAAgents(ctx, input)
 		case "/dashboard-drill":
 			var input drillRequest
 			if state == nil || body.Decode(&input) != nil {

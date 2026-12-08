@@ -28,7 +28,7 @@ func permittedGovernedRoute(path string) bool {
 	switch path {
 	case "/inspect", "/connection-readiness", "/report", "/report-command", "/report-explain",
 		"/report-draft", "/ask", "/semantic-map", "/chat", "/chat-data", "/ai-audit", "/product-help", "/agent-memory", "/agent-tools",
-		"/nl-analytics", "/retrieval-ai", "/investigation", "/autonomous-ops":
+		"/nl-analytics", "/retrieval-ai", "/investigation", "/autonomous-ops", "/data-dba-agents":
 		return true
 	}
 	return false

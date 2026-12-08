@@ -129,22 +129,34 @@
     return details;
   }
 
+  function policyBadgeTone(label) {
+    const lower = String(label || "").toLowerCase();
+    if (lower.includes("mask") || lower.includes("sensitive") || lower.includes("omitted")) return "safe";
+    if (lower.includes("restricted") || lower.includes("policy note") || lower.includes("approved table")) return "warn";
+    if (lower.includes("objects approved")) {
+      const match = lower.match(/(\d+)\/(\d+)/);
+      if (match && match[1] !== match[2]) return "warn";
+      return "safe";
+    }
+    return "info";
+  }
+
   function policyBadges(nodeFn, pack = {}) {
     const row = nodeFn("div", undefined, "policy-badge-row");
-    const badges = [];
-    badges.push({ label: "Sensitive columns omitted", tone: "safe" });
-    if ((pack.glossary || []).length) badges.push({ label: `${pack.glossary.length} glossary/rules`, tone: "info" });
-    if ((pack.objects || []).length) {
-      const approved = pack.objects.filter((item) => item.approved).length;
-      badges.push({ label: `${approved}/${pack.objects.length} objects approved`, tone: approved === pack.objects.length ? "safe" : "warn" });
-    }
-    if ((pack.policy_notes || []).length) {
-      for (const note of pack.policy_notes.slice(0, 4)) badges.push({ label: note, tone: "warn" });
-    } else {
-      badges.push({ label: "Local policy: inspect-boundary only", tone: "info" });
-    }
-    for (const badge of badges) {
-      row.append(nodeFn("span", badge.label, `policy-badge policy-${badge.tone}`));
+    const labels = (pack.policy_badges || []).length
+      ? pack.policy_badges.slice(0, 8)
+      : [
+        "Sensitive columns omitted",
+        pack.masked_columns ? `${pack.masked_columns} columns masked` : "",
+        pack.masked_evidence ? "PII masked in descriptions" : "",
+        (pack.glossary || []).length ? `${pack.glossary.length} glossary/rules` : "",
+        (pack.objects || []).length
+          ? `${pack.objects.filter((item) => item.approved).length}/${pack.objects.length} objects approved`
+          : "",
+        ...((pack.policy_notes || []).length ? pack.policy_notes.slice(0, 4) : ["Local policy: inspect-boundary only"]),
+      ].filter(Boolean);
+    for (const label of labels) {
+      row.append(nodeFn("span", label, `policy-badge policy-${policyBadgeTone(label)}`));
     }
     return row;
   }

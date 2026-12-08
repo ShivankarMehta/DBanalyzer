@@ -257,15 +257,61 @@ func (s *appState) relevantGlossary(ctx context.Context, snapshot, question stri
 	if err != nil {
 		return nil
 	}
-	text := " " + strings.Join(words(question), " ") + " "
-	matches := []workspaceItem{}
+	qWords := words(question)
+	text := " " + strings.Join(qWords, " ") + " "
+	type scoredTerm struct {
+		item  workspaceItem
+		score int
+	}
+	ranked := []scoredTerm{}
 	for _, item := range items {
-		phrase := strings.Join(words(item.Label), " ")
-		if (item.Kind == "term" || item.Kind == "metric" || item.Kind == "rule") && phrase != "" && strings.Contains(text, " "+phrase+" ") {
-			matches = append(matches, workspaceItem{Label: item.Label, Definition: item.Definition, Plan: item.Plan, Kind: item.Kind, Approval: item.Approval, Owner: item.Owner})
-			if len(matches) == 5 {
-				break
+		if item.Kind != "term" && item.Kind != "metric" && item.Kind != "rule" {
+			continue
+		}
+		labelWords := words(item.Label)
+		phrase := strings.Join(labelWords, " ")
+		if phrase == "" {
+			continue
+		}
+		score := 0
+		if strings.Contains(text, " "+phrase+" ") {
+			score += 5
+		}
+		for _, word := range labelWords {
+			if strings.Contains(text, " "+word+" ") {
+				score++
 			}
+		}
+		// Soft-match business rules / metrics against definition tokens for NL+RAG grounding.
+		if item.Kind == "rule" || item.Kind == "metric" {
+			for _, word := range words(item.Definition) {
+				if len(word) < 4 {
+					continue
+				}
+				if strings.Contains(text, " "+word+" ") {
+					score++
+				}
+			}
+		}
+		if score == 0 {
+			continue
+		}
+		ranked = append(ranked, scoredTerm{
+			item:  workspaceItem{Label: item.Label, Definition: item.Definition, Plan: item.Plan, Kind: item.Kind, Approval: item.Approval, Owner: item.Owner},
+			score: score,
+		})
+	}
+	sort.SliceStable(ranked, func(i, j int) bool {
+		if ranked[i].score == ranked[j].score {
+			return ranked[i].item.Label < ranked[j].item.Label
+		}
+		return ranked[i].score > ranked[j].score
+	})
+	matches := []workspaceItem{}
+	for _, item := range ranked {
+		matches = append(matches, item.item)
+		if len(matches) == 5 {
+			break
 		}
 	}
 	return matches

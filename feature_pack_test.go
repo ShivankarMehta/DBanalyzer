@@ -101,6 +101,9 @@ func TestContextExportMasksSensitive(t *testing.T) {
 	if err != nil || pack.Markdown == "" || len(pack.Glossary) == 0 {
 		t.Fatalf("pack = %+v, err = %v", pack, err)
 	}
+	if len(pack.PolicyBadges) == 0 {
+		t.Fatalf("expected policy badges on export pack: %+v", pack)
+	}
 }
 
 func TestCosineSimilarity(t *testing.T) {

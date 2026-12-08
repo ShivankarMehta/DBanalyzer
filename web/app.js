@@ -1796,7 +1796,7 @@ function renderChatThread() {
   prompt.disabled = question.querySelector("button").disabled = (!schema && chatMode !== "help") || thread.pending;
   for (const starter of get("chat-starters").children) starter.disabled = prompt.disabled;
   get("chat-status").textContent = thread.status;
-  get("messages").replaceChildren(...thread.messages.map(({ speaker, content, used, evidence, plan, rowsExamined, snapshot, cacheMatch, matchedQuestion }) => {
+  get("messages").replaceChildren(...thread.messages.map(({ speaker, content, used, evidence, plan, rowsExamined, snapshot, cacheMatch, matchedQuestion, glossary }) => {
     const item = node("div", undefined, "message");
     item.append(node("strong", speaker), document.createTextNode(content));
     if (matchedQuestion) item.append(node("small", `${cacheMatch === "semantic" ? "Semantic cache hit" : "Exact FAQ match"} · ${matchedQuestion}`, "schema-used"));
@@ -1811,9 +1811,10 @@ function renderChatThread() {
         item.append(window.AnalyzerUI.groundingPanel(node, {
           title: "What grounded this answer?",
           used,
+          glossary,
           sql: evidence?.sql || evidence?.mongosh,
           evidence,
-          open: Boolean(evidence || used?.length),
+          open: Boolean(evidence || used?.length || glossary?.length),
         }));
       } else if (window.AnalyzerUI?.trustPanel) {
         item.append(window.AnalyzerUI.trustPanel(node, { lines: trustLines, used, open: Boolean(evidence && plan) }));
@@ -2082,10 +2083,10 @@ question.addEventListener("submit", async (event) => {
     };
     const endpoint = mode === "help" ? "/product-help" : mode === "data" ? "/ask" : "/chat";
     const { answer, used_objects: used, local, evidence, evidence_plan: plan, rows_examined: rowsExamined,
-      cache_match: cacheMatch, matched_question: matchedQuestion } = await post(endpoint, mode === "data" ? { mode, data: request } : request);
+      cache_match: cacheMatch, matched_question: matchedQuestion, glossary } = await post(endpoint, mode === "data" ? { mode, data: request } : request);
     const label = local ? "Catalog facts" : chatSections.find((section) => section.id === mode).label;
     thread.messages.push({ role: "user", speaker: "You", content: value },
-      { role: "assistant", speaker: label, content: answer, used, evidence, plan, rowsExamined, snapshot: request.snapshot_id, cacheMatch, matchedQuestion });
+      { role: "assistant", speaker: label, content: answer, used, evidence, plan, rowsExamined, snapshot: request.snapshot_id, cacheMatch, matchedQuestion, glossary });
     thread.draft = "";
     thread.status = "";
   } catch (error) {

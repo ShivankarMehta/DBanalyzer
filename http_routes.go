@@ -1161,6 +1161,9 @@ func handlerWithPolicy(address string, policy *hostedPolicy, states ...*appState
 					break
 				}
 				answer["used_objects"] = names
+				if len(input.Glossary) > 0 {
+					answer["glossary"] = input.Glossary
+				}
 				result = answer
 				break
 			}

@@ -52,6 +52,8 @@ type retrievalHit struct {
 	Score      float64           `json:"score"`
 	Vector     float64           `json:"vector_score,omitempty"`
 	Keyword    float64           `json:"keyword_score,omitempty"`
+	FTS        float64           `json:"fts_score,omitempty"`
+	SQL        float64           `json:"sql_score,omitempty"`
 	Attributes map[string]string `json:"attributes,omitempty"`
 }
 
@@ -260,14 +262,97 @@ func (s *appState) seedSchemaEmbeddings(ctx context.Context, input retrievalAIRe
 }
 
 func reciprocalRankFusion(vectorRanks, keywordRanks map[string]int, k float64) map[string]float64 {
-	scores := map[string]float64{}
-	for id, rank := range vectorRanks {
-		scores[id] += 1.0 / (k + float64(rank))
+	return reciprocalRankFusionLanes(k, vectorRanks, keywordRanks)
+}
+
+func reciprocalRankFusionLanes(k float64, lanes ...map[string]int) map[string]float64 {
+	if k <= 0 {
+		k = 60
 	}
-	for id, rank := range keywordRanks {
-		scores[id] += 1.0 / (k + float64(rank))
+	scores := map[string]float64{}
+	for _, lane := range lanes {
+		for id, rank := range lane {
+			if rank <= 0 {
+				continue
+			}
+			scores[id] += 1.0 / (k + float64(rank))
+		}
 	}
 	return scores
+}
+
+func ftsScore(content string, terms []string) float64 {
+	if len(terms) == 0 {
+		return 0
+	}
+	lower := strings.ToLower(content)
+	words := searchWords(lower)
+	if len(words) == 0 {
+		return 0
+	}
+	freq := map[string]int{}
+	for _, word := range words {
+		freq[word]++
+	}
+	score := 0.0
+	matched := 0
+	for _, term := range terms {
+		count := freq[term]
+		if count == 0 && strings.Contains(lower, term) {
+			count = 1
+		}
+		if count == 0 {
+			continue
+		}
+		matched++
+		// BM25-ish saturation without needing corpus DF.
+		tf := float64(count)
+		score += (tf * 2.2) / (tf + 1.2)
+	}
+	if matched == 0 {
+		return 0
+	}
+	return (score / float64(len(terms))) * (float64(matched) / float64(len(terms)))
+}
+
+func sqlFilterScore(attrs map[string]string, kind, source string, filter map[string]string, queryTerms []string) float64 {
+	if len(attrs) == 0 && kind == "" && source == "" {
+		return 0
+	}
+	score := 0.0
+	if len(filter) > 0 {
+		hits := 0
+		for key, want := range filter {
+			got := attrs[key]
+			if key == "kind" {
+				got = kind
+			}
+			if key == "source" {
+				got = source
+			}
+			if got == want {
+				hits++
+			}
+		}
+		score += float64(hits) / float64(len(filter))
+	}
+	if len(queryTerms) > 0 {
+		blob := strings.ToLower(kind + " " + source)
+		for _, value := range attrs {
+			blob += " " + strings.ToLower(value)
+		}
+		matched := 0
+		for _, term := range queryTerms {
+			if strings.Contains(blob, term) {
+				matched++
+			}
+		}
+		score += 0.5 * (float64(matched) / float64(len(queryTerms)))
+	}
+	if score > 1 {
+		return 1
+	}
+	return score
 }
 
 func compressRetrievalHits(hits []retrievalHit, budget int) string {
@@ -391,10 +476,13 @@ func (s *appState) hybridRetrieve(ctx context.Context, input retrievalAIRequest)
 		keyword = query
 	}
 	terms := searchWords(keyword)
+	queryTerms := searchWords(query)
 	type scored struct {
 		chunk
 		vector  float64
 		keyword float64
+		fts     float64
+		sql     float64
 	}
 	scoredChunks := make([]scored, 0, len(chunks))
 	for _, item := range chunks {
@@ -408,7 +496,9 @@ func (s *appState) hybridRetrieve(ctx context.Context, input retrievalAIRequest)
 		if len(terms) > 0 {
 			kw = kw / float64(len(terms))
 		}
-		scoredChunks = append(scoredChunks, scored{chunk: item, keyword: kw})
+		fts := ftsScore(item.Content, terms)
+		sql := sqlFilterScore(item.Attributes, item.Kind, item.Source, input.Filter, queryTerms)
+		scoredChunks = append(scoredChunks, scored{chunk: item, keyword: kw, fts: fts, sql: sql})
 	}
 
 	var queryVector []float32
@@ -425,16 +515,42 @@ func (s *appState) hybridRetrieve(ctx context.Context, input retrievalAIRequest)
 
 	vectorOrder := append([]scored(nil), scoredChunks...)
 	sort.SliceStable(vectorOrder, func(i, j int) bool { return vectorOrder[i].vector > vectorOrder[j].vector })
-	keywordOrder := append([]scored(nil), scoredChunks...)
-	sort.SliceStable(keywordOrder, func(i, j int) bool { return keywordOrder[i].keyword > keywordOrder[j].keyword })
-	vectorRanks, keywordRanks := map[string]int{}, map[string]int{}
+	ftsOrder := append([]scored(nil), scoredChunks...)
+	sort.SliceStable(ftsOrder, func(i, j int) bool {
+		if ftsOrder[i].fts == ftsOrder[j].fts {
+			return ftsOrder[i].keyword > ftsOrder[j].keyword
+		}
+		return ftsOrder[i].fts > ftsOrder[j].fts
+	})
+	sqlOrder := append([]scored(nil), scoredChunks...)
+	sort.SliceStable(sqlOrder, func(i, j int) bool { return sqlOrder[i].sql > sqlOrder[j].sql })
+	vectorRanks, ftsRanks, sqlRanks := map[string]int{}, map[string]int{}, map[string]int{}
 	for i, item := range vectorOrder {
-		vectorRanks[item.ID] = i + 1
+		if item.vector > 0 {
+			vectorRanks[item.ID] = i + 1
+		}
 	}
-	for i, item := range keywordOrder {
-		keywordRanks[item.ID] = i + 1
+	for i, item := range ftsOrder {
+		if item.fts > 0 || item.keyword > 0 {
+			ftsRanks[item.ID] = i + 1
+		}
 	}
-	fused := reciprocalRankFusion(vectorRanks, keywordRanks, 60)
+	for i, item := range sqlOrder {
+		if item.sql > 0 {
+			sqlRanks[item.ID] = i + 1
+		}
+	}
+	fused := reciprocalRankFusionLanes(60, vectorRanks, ftsRanks, sqlRanks)
+	// Keep keyword-only recall when FTS/SQL lanes are empty (e.g. no filters).
+	if len(fused) == 0 {
+		keywordRanks := map[string]int{}
+		keywordOrder := append([]scored(nil), scoredChunks...)
+		sort.SliceStable(keywordOrder, func(i, j int) bool { return keywordOrder[i].keyword > keywordOrder[j].keyword })
+		for i, item := range keywordOrder {
+			keywordRanks[item.ID] = i + 1
+		}
+		fused = reciprocalRankFusionLanes(60, vectorRanks, keywordRanks)
+	}
 	byID := map[string]scored{}
 	for _, item := range scoredChunks {
 		byID[item.ID] = item
@@ -449,26 +565,39 @@ func (s *appState) hybridRetrieve(ctx context.Context, input retrievalAIRequest)
 	}
 	sort.SliceStable(order, func(i, j int) bool { return order[i].score > order[j].score })
 	hits := make([]retrievalHit, 0, limit)
+	used := []string{}
+	seenUsed := map[string]bool{}
 	for _, item := range order {
 		if len(hits) >= limit {
 			break
 		}
 		chunk := byID[item.id]
-		if chunk.keyword <= 0 && chunk.vector <= 0 {
+		if chunk.keyword <= 0 && chunk.vector <= 0 && chunk.fts <= 0 && chunk.sql <= 0 {
 			continue
 		}
 		hits = append(hits, retrievalHit{
 			Source: chunk.Source, Kind: chunk.Kind, Content: chunk.Content,
 			Score: item.score, Vector: math.Max(0, chunk.vector), Keyword: chunk.keyword,
-			Attributes: chunk.Attributes,
+			FTS: chunk.fts, SQL: chunk.sql, Attributes: chunk.Attributes,
 		})
+		if chunk.Source != "" && !seenUsed[chunk.Source] {
+			seenUsed[chunk.Source] = true
+			used = append(used, chunk.Source)
+		}
 	}
-	mode := "hybrid-rrf"
+	mode := "hybrid-rrf-vector-sql-fts"
 	if len(queryVector) == 0 {
-		mode = "keyword+filter"
+		mode = "hybrid-rrf-sql-fts"
+	}
+	if len(input.Filter) == 0 && len(sqlRanks) == 0 {
+		if len(queryVector) == 0 {
+			mode = "fts+keyword"
+		} else {
+			mode = "hybrid-rrf-vector-fts"
+		}
 	}
 	return retrievalAIResult{
-		IndexID: indexID, Hits: hits, Compressed: compressRetrievalHits(hits, 1800), Mode: mode,
+		IndexID: indexID, Hits: hits, Compressed: compressRetrievalHits(hits, 1800), Mode: mode, UsedObjects: used,
 	}, nil
 }
 

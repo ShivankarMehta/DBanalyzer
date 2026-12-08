@@ -469,6 +469,28 @@
       status.textContent = "Enter the table, primary-key field and value, and field to change.";
       return;
     }
+    if (action === "apply" || action === "preview") {
+      const ok = window.AnalyzerUI?.confirmWrite
+        ? await window.AnalyzerUI.confirmWrite({
+          title: action === "apply" ? "Confirm write / DDL" : "Confirm write preview",
+          detail: action === "apply"
+            ? "This applies a mutating change across the selected databases. Type APPLY only after reviewing current values."
+            : "Preview the current values before a mutating update. Nothing is written yet.",
+          payload: {
+            action,
+            table: input.table,
+            key: input.key,
+            column: input.column,
+            key_value: input.keyValue,
+          },
+          confirmLabel: action === "apply" ? "Continue to APPLY" : "Preview write",
+        })
+        : window.confirm(action === "apply" ? "Apply this mutating change?" : "Preview this write?");
+      if (!ok) {
+        status.textContent = "Write/DDL confirmation cancelled.";
+        return;
+      }
+    }
     const review = reviewed?.token;
     invalidate();
     get("runner-controls").disabled = true;

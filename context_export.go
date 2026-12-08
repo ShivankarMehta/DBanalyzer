@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -17,13 +18,16 @@ type contextExportRequest struct {
 }
 
 type contextExportPack struct {
-	Generated string           `json:"generated"`
-	Source    string           `json:"source_id"`
-	Engine    string           `json:"engine"`
-	Glossary  []workspaceItem  `json:"glossary,omitempty"`
-	Objects   []contextObject  `json:"objects"`
-	Policies  []string         `json:"policy_notes,omitempty"`
-	Markdown  string           `json:"markdown,omitempty"`
+	Generated      string          `json:"generated"`
+	Source         string          `json:"source_id"`
+	Engine         string          `json:"engine"`
+	Glossary       []workspaceItem `json:"glossary,omitempty"`
+	Objects        []contextObject `json:"objects"`
+	Policies       []string        `json:"policy_notes,omitempty"`
+	PolicyBadges   []string        `json:"policy_badges,omitempty"`
+	MaskedColumns  int             `json:"masked_columns,omitempty"`
+	MaskedEvidence bool            `json:"masked_evidence,omitempty"`
+	Markdown       string          `json:"markdown,omitempty"`
 }
 
 type contextObject struct {
@@ -117,9 +121,11 @@ func (s *appState) exportAIContext(ctx context.Context, input contextExportReque
 					continue
 				}
 				if cols, ok := policyColumns[obj.Name]; ok && !cols[name] {
+					pack.MaskedColumns++
 					continue
 				}
 				if looksSensitiveColumn(name) {
+					pack.MaskedColumns++
 					continue
 				}
 				columns = append(columns, name+":"+recordString(field, "type"))
@@ -127,18 +133,55 @@ func (s *appState) exportAIContext(ctx context.Context, input contextExportReque
 					break
 				}
 			}
+			desc := obj.Description
+			maskedDesc := maskPII(desc)
+			if maskedDesc != desc {
+				pack.MaskedEvidence = true
+			}
 			pack.Objects = append(pack.Objects, contextObject{
-				Name: obj.Name, Kind: obj.Kind, Description: maskPII(obj.Description), Columns: columns, Approved: len(policyColumns) == 0 || policyColumns[obj.Name] != nil,
+				Name: obj.Name, Kind: obj.Kind, Description: maskedDesc, Columns: columns, Approved: len(policyColumns) == 0 || policyColumns[obj.Name] != nil,
 			})
 			if len(pack.Objects) >= 60 {
 				break
 			}
 		}
 	}
+	pack.PolicyBadges = buildPolicyBadges(pack)
 	if input.Format == "markdown" || input.Format == "both" || input.Format == "" {
 		pack.Markdown = renderContextMarkdown(pack)
 	}
 	return pack, nil
+}
+
+func buildPolicyBadges(pack contextExportPack) []string {
+	badges := []string{"Sensitive columns omitted"}
+	if pack.MaskedColumns > 0 {
+		badges = append(badges, strconv.Itoa(pack.MaskedColumns)+" columns masked")
+	}
+	if pack.MaskedEvidence {
+		badges = append(badges, "PII masked in descriptions")
+	}
+	if len(pack.Glossary) > 0 {
+		badges = append(badges, strconv.Itoa(len(pack.Glossary))+" glossary/rules")
+	}
+	if len(pack.Objects) > 0 {
+		approved := 0
+		for _, obj := range pack.Objects {
+			if obj.Approved {
+				approved++
+			}
+		}
+		badges = append(badges, strconv.Itoa(approved)+"/"+strconv.Itoa(len(pack.Objects))+" objects approved")
+	}
+	if len(pack.Policies) > 0 {
+		badges = append(badges, pack.Policies...)
+	} else {
+		badges = append(badges, "Local policy: inspect-boundary only")
+	}
+	if len(badges) > 8 {
+		badges = badges[:8]
+	}
+	return badges
 }
 
 func looksSensitiveColumn(name string) bool {

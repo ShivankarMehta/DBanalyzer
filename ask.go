@@ -54,12 +54,13 @@ func (s *appState) draftFromSnapshot(ctx context.Context, input reportDraftInput
 		return reportDraft{}, err
 	}
 	if len(names) == 0 {
-		return reportDraft{Clarification: "Which table, column, or metric should I use?", UsedObjects: names}, nil
+		return reportDraft{Clarification: "Which table, column, or metric should I use?", UsedObjects: names, Glossary: input.Glossary}, nil
 	}
 	input.Schema = c
 	input.Demo = c.DemoID == "demo-mongodb"
 	draft, err := draftConfigured(ctx, input)
 	draft.UsedObjects = names
+	draft.Glossary = input.Glossary
 	return draft, err
 }
 

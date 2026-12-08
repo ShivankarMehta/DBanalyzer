@@ -67,6 +67,20 @@ func TestReciprocalRankFusionAndCompress(t *testing.T) {
 	if fused["b"] <= fused["a"] {
 		t.Fatalf("expected b to rank higher after keyword boost: %+v", fused)
 	}
+	three := reciprocalRankFusionLanes(60,
+		map[string]int{"a": 1, "b": 2},
+		map[string]int{"b": 1, "c": 2},
+		map[string]int{"b": 1, "a": 3},
+	)
+	if three["b"] <= three["a"] || three["b"] <= fused["b"] {
+		t.Fatalf("expected SQL lane to boost b further: fused=%+v three=%+v", fused, three)
+	}
+	if ftsScore("settled order totals by region", []string{"settled", "order"}) <= 0 {
+		t.Fatal("expected positive FTS score")
+	}
+	if sqlFilterScore(map[string]string{"object": "orders", "engine": "demo"}, "schema", "orders", map[string]string{"kind": "schema"}, []string{"orders"}) <= 0 {
+		t.Fatal("expected positive SQL filter score")
+	}
 	hits := []retrievalHit{
 		{Kind: "schema", Source: "orders", Content: strings.Repeat("order total ", 40)},
 		{Kind: "glossary", Source: "Revenue", Content: "settled order value"},
@@ -107,12 +121,19 @@ func TestRetrievalSchemaGraphAndKeywordIndex(t *testing.T) {
 	}
 	search, err := state.runRetrievalAI(ctx, retrievalAIRequest{
 		Action: "search", IndexID: indexed.IndexID, Query: "settled order totals", Keyword: "revenue",
+		Filter: map[string]string{"kind": "note"},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(search.Hits) == 0 || search.Compressed == "" {
 		t.Fatalf("hybrid search = %+v", search)
+	}
+	if !strings.Contains(search.Mode, "hybrid") && search.Mode != "fts+keyword" && search.Mode != "hybrid-rrf-sql-fts" && search.Mode != "hybrid-rrf-vector-sql-fts" && search.Mode != "hybrid-rrf-vector-fts" {
+		t.Fatalf("unexpected hybrid mode: %s", search.Mode)
+	}
+	if search.Hits[0].FTS <= 0 && search.Hits[0].Keyword <= 0 && search.Hits[0].SQL <= 0 {
+		t.Fatalf("expected FTS/SQL lane scores on hits: %+v", search.Hits[0])
 	}
 	reindexed, err := state.runRetrievalAI(ctx, retrievalAIRequest{
 		Action: "reindex", Snapshot: catalog.SnapshotID, IndexID: indexed.IndexID, Name: "demo-memory",
@@ -213,6 +234,72 @@ func TestEnforceAllowedTables(t *testing.T) {
 	}
 	if err := enforceAllowedTables(plan, []string{"orders", "customers"}, nil); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestDB4AIFullLoopGlossaryExportGrounding(t *testing.T) {
+	state, err := openAppState(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer state.db.Close()
+	if _, err := state.db.Exec(`INSERT INTO local_profiles VALUES('tester','Tester');
+		INSERT INTO local_workspaces(id,name,owner) VALUES('ws','Workspace','tester')`); err != nil {
+		t.Fatal(err)
+	}
+	ctx, catalog := testDemoCatalog(t, state)
+	_, err = state.saveWorkspaceItem(ctx, workspaceRequest{Snapshot: catalog.SnapshotID, Item: workspaceItem{
+		Kind: "rule", Label: "Settled revenue", Definition: "Only completed orders count toward revenue totals by region", Approval: "approved", Owner: "finance",
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	glossary := state.relevantGlossary(ctx, catalog.SnapshotID, "settled revenue by region for completed orders")
+	if len(glossary) == 0 || glossary[0].Kind != "rule" {
+		t.Fatalf("expected business rule in glossary RAG: %+v", glossary)
+	}
+	seeded, err := state.runRetrievalAI(ctx, retrievalAIRequest{Action: "seed-schema", Snapshot: catalog.SnapshotID, Name: "db4ai-full"})
+	if err != nil || seeded.Chunks == 0 {
+		t.Fatalf("seed = %+v err=%v", seeded, err)
+	}
+	reindexed, err := state.runRetrievalAI(ctx, retrievalAIRequest{
+		Action: "reindex", Snapshot: catalog.SnapshotID, IndexID: seeded.IndexID, Name: "db4ai-full",
+	})
+	if err != nil || reindexed.Mode != "reindex" {
+		t.Fatalf("reindex = %+v err=%v", reindexed, err)
+	}
+	hybrid, err := state.runRetrievalAI(ctx, retrievalAIRequest{
+		Action: "search", IndexID: reindexed.IndexID, Query: "settled revenue by region", Keyword: "orders",
+		Filter: map[string]string{"kind": "schema"},
+	})
+	if err != nil || len(hybrid.Hits) == 0 || hybrid.Compressed == "" {
+		t.Fatalf("hybrid = %+v err=%v", hybrid, err)
+	}
+	nl, err := state.runNLAnalytics(ctx, nlAnalyticsRequest{
+		inspection: inspection{Engine: "demo"},
+		Action:     "plan", Snapshot: catalog.SnapshotID, Question: "Show settled revenue by region for completed orders",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(nl.Glossary) == 0 {
+		t.Fatalf("NL plan missing glossary grounding: %+v", nl)
+	}
+	draft, err := state.draftFromSnapshot(ctx, reportDraftInput{
+		Snapshot: catalog.SnapshotID, Description: "settled revenue by region completed orders",
+	})
+	if len(draft.Glossary) == 0 {
+		t.Fatalf("Ask/draft missing glossary: %+v err=%v", draft, err)
+	}
+	if err != nil && !strings.Contains(err.Error(), "AI context") && !strings.Contains(strings.ToLower(err.Error()), "ollama") {
+		t.Fatal(err)
+	}
+	pack, err := state.exportAIContext(ctx, contextExportRequest{Snapshot: catalog.SnapshotID, Format: "both"})
+	if err != nil || pack.Markdown == "" || len(pack.PolicyBadges) == 0 {
+		t.Fatalf("governed export = %+v err=%v", pack, err)
+	}
+	if pack.MaskedColumns == 0 && !strings.Contains(strings.Join(pack.PolicyBadges, " "), "Sensitive") {
+		t.Fatalf("expected masking/policy badges: %+v", pack.PolicyBadges)
 	}
 }
 

@@ -679,6 +679,14 @@
       status.textContent = "Running retrieval AI…";
       out.replaceChildren();
       try {
+        const filter = {};
+        for (const part of String(data.filter || "").split(",")) {
+          const trimmed = part.trim();
+          if (!trimmed) continue;
+          const eq = trimmed.indexOf("=");
+          if (eq <= 0) continue;
+          filter[trimmed.slice(0, eq).trim()] = trimmed.slice(eq + 1).trim();
+        }
         const result = await post("/retrieval-ai", {
           action: data.action || "search",
           snapshot_id: schema?.snapshot_id,
@@ -686,6 +694,7 @@
           index_id: data.index_id || undefined,
           query: data.query || undefined,
           keyword: data.keyword || undefined,
+          filter: Object.keys(filter).length ? filter : undefined,
         });
         if (result.index_id && retrievalForm.elements.index_id) retrievalForm.elements.index_id.value = result.index_id;
         if (result.indexes?.length) {
@@ -702,20 +711,21 @@
             const card = node("article", undefined, "ops-card");
             card.append(
               node("h4", `${hit.kind || "chunk"} · ${hit.source || "unknown"}`),
-              node("p", `Re-rank ${Number(hit.score || 0).toFixed(3)} · vector ${Number(hit.vector_score || 0).toFixed(3)} · keyword ${Number(hit.keyword_score || 0).toFixed(3)}`, "scale-note"),
+              node("p", `Re-rank ${Number(hit.score || 0).toFixed(3)} · vector ${Number(hit.vector_score || 0).toFixed(3)} · FTS ${Number(hit.fts_score || hit.keyword_score || 0).toFixed(3)} · SQL ${Number(hit.sql_score || 0).toFixed(3)}`, "scale-note"),
               node("p", hit.content || ""),
             );
             playground.append(card);
           }
           out.append(playground);
           out.append(tableFromRows(
-            ["Source", "Kind", "Re-rank", "Vector", "Keyword", "Content"],
+            ["Source", "Kind", "Re-rank", "Vector", "FTS", "SQL", "Content"],
             result.hits.map((hit) => [
               hit.source,
               hit.kind,
               Number(hit.score || 0).toFixed(3),
               Number(hit.vector_score || 0).toFixed(3),
-              Number(hit.keyword_score || 0).toFixed(3),
+              Number(hit.fts_score || hit.keyword_score || 0).toFixed(3),
+              Number(hit.sql_score || 0).toFixed(3),
               hit.content,
             ]),
           ));
@@ -733,6 +743,7 @@
           out.append(window.AnalyzerUI.groundingPanel(node, {
             title: "What grounded this retrieval?",
             hits: result.hits,
+            used: result.used_objects || [],
             open: true,
           }));
         }

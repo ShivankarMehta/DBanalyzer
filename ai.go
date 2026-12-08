@@ -231,7 +231,11 @@ func complete(ctx context.Context, input chatInput) (record, error) {
 				answer = draft.Mongosh
 			}
 		}
-		return record{"answer": answer}, nil
+		out := record{"answer": answer}
+		if len(input.Glossary) > 0 {
+			out["glossary"] = input.Glossary
+		}
+		return out, nil
 	default:
 		return nil, errors.New("choose a supported chat mode")
 	}

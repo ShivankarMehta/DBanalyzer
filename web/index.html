@@ -1470,7 +1470,8 @@
           <label>Index name <input name="name" maxlength="120" placeholder="schema-demo"></label>
           <label>Index ID <input name="index_id" maxlength="80" placeholder="optional for search / reindex"></label>
           <label>Query <textarea name="query" maxlength="2000" placeholder="settled order totals by region"></textarea></label>
-          <label>Keyword <input name="keyword" maxlength="200" placeholder="optional full-text cue"></label>
+          <label>Keyword / FTS <input name="keyword" maxlength="200" placeholder="optional full-text cue"></label>
+          <label>SQL / attribute filter <input name="filter" maxlength="200" placeholder='kind=schema or object=orders' title="Attribute filter for hybrid SQL lane (key=value pairs, comma-separated)"></label>
           <button type="submit">Run retrieval</button>
         </form>
         <p id="retrieval-ai-status" role="status"></p>

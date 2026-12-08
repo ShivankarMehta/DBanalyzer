@@ -20,9 +20,10 @@ type reportDraftInput struct {
 }
 
 type reportDraft struct {
-	Plan          *reportPlan `json:"plan,omitempty"`
-	Clarification string      `json:"clarification,omitempty"`
-	UsedObjects   []string    `json:"used_objects,omitempty"`
+	Plan          *reportPlan     `json:"plan,omitempty"`
+	Clarification string          `json:"clarification,omitempty"`
+	UsedObjects   []string        `json:"used_objects,omitempty"`
+	Glossary      []workspaceItem `json:"glossary,omitempty"`
 	reportCommand
 }
 

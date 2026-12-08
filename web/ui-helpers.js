@@ -36,6 +36,21 @@
     return badge;
   }
 
+  function trustLinesFromPayload({ evidence, plan, used, mode, masked, truncated, sql, excerpts } = {}) {
+    const lines = [];
+    if (masked) lines.push("Values sent to the model were masked for sensitive fields.");
+    if (truncated || evidence?.limited) lines.push("Result preview is partial — the assistant saw a bounded row set.");
+    if (sql) lines.push("A read-only query or retrieval step produced the evidence below.");
+    if (excerpts?.length) lines.push(`${excerpts.length} document excerpts retrieved for grounding.`);
+    if (plan && !evidence) lines.push("A structured plan was returned without tabular evidence.");
+    if (!evidence && !plan && used?.length) lines.push("Answer grounded in inspected schema objects listed below.");
+    if (!evidence && !plan && !used?.length && mode === "help") lines.push("Built-in product help — no database rows were queried.");
+    if (!evidence && !plan && !used?.length && mode !== "help" && !excerpts?.length) {
+      lines.push("No query evidence attached; verify against Explore tables or SQL Runner.");
+    }
+    return lines;
+  }
+
   function trustPanel(nodeFn, {
     title = "Answer trust",
     lines = [],
@@ -54,5 +69,17 @@
     return details;
   }
 
-  global.AnalyzerUI = { connectorMaturity, maturityBadge, trustPanel };
+  function attachTrust(nodeFn, target, options = {}) {
+    const lines = options.lines || trustLinesFromPayload(options);
+    const panel = trustPanel(nodeFn, {
+      title: options.title || "Answer trust",
+      lines,
+      used: options.used,
+      open: options.open ?? Boolean(options.evidence || options.excerpts?.length || options.sql),
+    });
+    target.append(panel);
+    return panel;
+  }
+
+  global.AnalyzerUI = { connectorMaturity, maturityBadge, trustPanel, trustLinesFromPayload, attachTrust };
 })(window);

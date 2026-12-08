@@ -7,27 +7,33 @@ import (
 )
 
 type askRequest struct {
-	Mode     string            `json:"mode"`
-	Report   *reportDraftInput `json:"report,omitempty"`
-	Data     *dataChatInput    `json:"data,omitempty"`
-	Document *documentQuestion `json:"document,omitempty"`
+	Mode          string                 `json:"mode"`
+	Report        *reportDraftInput      `json:"report,omitempty"`
+	Data          *dataChatInput         `json:"data,omitempty"`
+	Document      *documentQuestion      `json:"document,omitempty"`
+	LocalDocument *localDocumentQuestion `json:"local_document,omitempty"`
 }
 
 func (s *appState) askWorkspace(ctx context.Context, input askRequest) (any, error) {
 	switch input.Mode {
 	case "sql":
-		if input.Report != nil && input.Report.Snapshot != "" && input.Data == nil && input.Document == nil {
+		if input.Report != nil && input.Report.Snapshot != "" && input.Data == nil && input.Document == nil && input.LocalDocument == nil {
 			return s.draftFromSnapshot(ctx, *input.Report)
 		}
 	case "data":
-		if input.Data != nil && input.Report == nil && input.Document == nil {
+		if input.Data != nil && input.Report == nil && input.Document == nil && input.LocalDocument == nil {
 			return s.answerDataQuestion(ctx, *input.Data)
 		}
 	case "document":
 		if governedMode() {
 			return nil, errors.New("document access is unavailable under the active data policy")
 		}
-		if input.Document != nil && input.Report == nil && input.Data == nil {
+		if input.LocalDocument != nil && input.Document == nil && input.Report == nil && input.Data == nil {
+			run, cancel := context.WithTimeout(ctx, 2*time.Minute)
+			defer cancel()
+			return s.askLocalDocument(run, *input.LocalDocument)
+		}
+		if input.Document != nil && input.Report == nil && input.Data == nil && input.LocalDocument == nil {
 			run, cancel := context.WithTimeout(ctx, 2*time.Minute)
 			defer cancel()
 			return analyzeDocument(run, *input.Document)

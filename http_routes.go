@@ -407,7 +407,7 @@ func handlerWithPolicy(address string, policy *hostedPolicy, states ...*appState
 				}
 			case "/app":
 				http.ServeFileFS(w, r, web, "index.html")
-			case "/app.js", "/demo-checks.js", "/reports.js", "/health.js", "/workspace.js", "/dashboard.js", "/financial.js", "/quality.js", "/business.js", "/sharing.js", "/runner.js", "/transfer.js", "/developer.js", "/operations.js", "/agent-migrations.js", "/agent-checkpoints.js", "/agent-guide.md", "/share-view.js", "/style.css", "/database-art.webp", "/schema-art.webp", "/database-logo.webp",
+			case "/app.js", "/demo-checks.js", "/features.js", "/ui-helpers.js", "/modules/trust.js", "/reports.js", "/health.js", "/workspace.js", "/dashboard.js", "/financial.js", "/quality.js", "/business.js", "/sharing.js", "/runner.js", "/transfer.js", "/developer.js", "/operations.js", "/agent-migrations.js", "/agent-checkpoints.js", "/agent-guide.md", "/share-view.js", "/style.css", "/database-art.webp", "/schema-art.webp", "/database-logo.webp",
 				"/product-dashboard.webp", "/product-dashboard-light.webp", "/engine-sqlite.gif", "/engine-mysql.png", "/engine-postgresql.png", "/engine-mongodb.ico", "/engine-redis.png", "/engine-valkey.png",
 				"/home-reports.webp", "/home-quality.webp", "/home-dashboards.webp", "/home-health.webp",
 				"/home-connections-light.webp", "/home-relationships-light.webp", "/home-reports-light.webp", "/home-quality-light.webp", "/home-dashboards-light.webp", "/home-health-light.webp",
@@ -483,7 +483,15 @@ func handlerWithPolicy(address string, policy *hostedPolicy, states ...*appState
 			_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(5 * time.Minute))
 			ctx, cancel := context.WithTimeout(r.Context(), 30*time.Minute)
 			defer cancel()
-			result, err = uploadDocument(w, r.WithContext(ctx))
+			if r.URL.Query().Get("storage") == "local" {
+				if state == nil {
+					fail(400, "Local document storage is unavailable.")
+					return
+				}
+				result, err = state.uploadLocalDocument(w, r.WithContext(ctx))
+			} else {
+				result, err = uploadDocument(w, r.WithContext(ctx))
+			}
 		case "/document-question":
 			var input documentQuestion
 			if body.Decode(&input) != nil {
@@ -756,6 +764,63 @@ func handlerWithPolicy(address string, policy *hostedPolicy, states ...*appState
 			ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 			defer cancel()
 			result, err = state.runQuality(ctx, input.inspection, input.Snapshot, input.Check)
+		case "/quality-gate":
+			var input qualityGateRequest
+			if state == nil || body.Decode(&input) != nil {
+				fail(400, "Invalid quality gate request.")
+				return
+			}
+			ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+			defer cancel()
+			result, err = state.runQualityGate(ctx, input)
+		case "/schedules":
+			var input scheduleRequest
+			if state == nil || body.Decode(&input) != nil {
+				fail(400, "Invalid schedule request.")
+				return
+			}
+			result, err = state.scheduleAction(r.Context(), input)
+		case "/source-compare":
+			var input sourceCompareRequest
+			if state == nil || body.Decode(&input) != nil {
+				fail(400, "Invalid source compare request.")
+				return
+			}
+			ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
+			defer cancel()
+			result, err = state.compareSources(ctx, input)
+		case "/ai-context-export":
+			var input contextExportRequest
+			if state == nil || body.Decode(&input) != nil {
+				fail(400, "Invalid AI context export request.")
+				return
+			}
+			result, err = state.exportAIContext(r.Context(), input)
+		case "/keyspace-report":
+			var input keyspaceReportRequest
+			if state == nil || body.Decode(&input) != nil {
+				fail(400, "Invalid keyspace report request.")
+				return
+			}
+			ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+			defer cancel()
+			result, err = state.runKeyspaceReport(ctx, input)
+		case "/search-report":
+			var input searchReportRequest
+			if state == nil || body.Decode(&input) != nil {
+				fail(400, "Invalid search report request.")
+				return
+			}
+			ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+			defer cancel()
+			result, err = state.runSearchReport(ctx, input)
+		case "/investigation":
+			var input investigationRequest
+			if state == nil || body.Decode(&input) != nil {
+				fail(400, "Invalid investigation request.")
+				return
+			}
+			result, err = state.runInvestigation(r.Context(), input)
 		case "/dashboard-drill":
 			var input drillRequest
 			if state == nil || body.Decode(&input) != nil {

@@ -218,6 +218,18 @@ document.getElementById("explain-financial-dashboard").addEventListener("click",
     ));
     output.textContent = result.answer;
     output.hidden = false;
+    if (window.AnalyzerUI?.attachTrust) {
+      const trustHost = node("div");
+      window.AnalyzerUI.attachTrust(node, trustHost, {
+        evidence: { limited: result.evidence.some((item) => item.results_truncated) },
+        lines: [
+          `Analyzed ${result.evidence.length} refreshed dashboard reports.`,
+          "Figures in the evidence table are calculated from returned buckets; prose below is model-generated.",
+        ],
+        open: true,
+      });
+      output.before(trustHost);
+    }
     status.textContent = `Analyzed ${result.evidence.length} reports. Figures above are calculated from the returned results.`;
   } catch (error) {
     if (run === financialRun) status.textContent = error.message;

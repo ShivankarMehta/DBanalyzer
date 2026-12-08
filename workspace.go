@@ -79,6 +79,10 @@ type workspaceItem struct {
 	Filters    []reportFilter `json:"filters,omitempty"`
 	Definition string         `json:"definition,omitempty"`
 	Quality    *qualityCheck  `json:"quality,omitempty"`
+	Owner      string         `json:"owner,omitempty"`
+	Approval   string         `json:"approval,omitempty"`
+	StaleAfter int64          `json:"stale_after,omitempty"`
+	UsedBy     int            `json:"used_by,omitempty"`
 }
 
 type workspaceRequest struct {
@@ -197,6 +201,22 @@ func (s *appState) saveWorkspaceItem(ctx context.Context, input workspaceRequest
 		if item.Definition == "" || len([]rune(item.Definition)) > 1200 {
 			return item, errors.New("enter a definition of up to 1,200 characters")
 		}
+		item.Owner = strings.TrimSpace(item.Owner)
+		if len([]rune(item.Owner)) > 80 {
+			return item, errors.New("owner names can be up to 80 characters")
+		}
+		switch strings.ToLower(strings.TrimSpace(item.Approval)) {
+		case "", "draft", "pending", "approved", "rejected":
+			item.Approval = strings.ToLower(strings.TrimSpace(item.Approval))
+			if item.Approval == "" {
+				item.Approval = "draft"
+			}
+		default:
+			return item, errors.New("choose draft, pending, approved, or rejected")
+		}
+		if item.Owner == "" {
+			item.Owner = currentWorkspace(ctx).user
+		}
 	default:
 		return item, errors.New("choose a supported workspace item")
 	}
@@ -211,6 +231,16 @@ func (s *appState) saveWorkspaceItem(ctx context.Context, input workspaceRequest
 		if err := s.db.QueryRowContext(ctx, "SELECT kind FROM workspace_items WHERE source=? AND id=?", source, item.ID).Scan(&kind); err != nil || kind != item.Kind {
 			return item, errors.New("saved item is unavailable")
 		}
+	}
+	if item.Kind == "term" || item.Kind == "metric" {
+		var used int
+		_ = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM workspace_items AS w,json_each(w.payload,'$.reports') AS reports
+			WHERE w.source=? AND w.kind='dashboard' AND reports.value=?`, source, item.ID).Scan(&used)
+		if item.Kind == "metric" {
+			_ = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM workspace_items WHERE source=? AND kind='report'
+				AND instr(lower(payload), lower(?)) > 0`, source, item.Label).Scan(&used)
+		}
+		item.UsedBy = used
 	}
 	raw, err := json.Marshal(item)
 	if err != nil {

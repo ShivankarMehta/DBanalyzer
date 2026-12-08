@@ -356,6 +356,11 @@ glossaryForm.elements.saved.addEventListener("change", () => {
   const item = workspaceItem(glossaryForm.elements.saved.value);
   glossaryForm.elements.label.value = item?.label ?? "";
   glossaryForm.elements.definition.value = item?.definition ?? "";
+  if (glossaryForm.elements.owner) glossaryForm.elements.owner.value = item?.owner ?? "";
+  if (glossaryForm.elements.approval) glossaryForm.elements.approval.value = item?.approval ?? "draft";
+  get("glossary-status").textContent = item?.used_by
+    ? `Used by about ${item.used_by} related workspace items.`
+    : "";
 });
 
 glossaryForm.addEventListener("submit", async (event) => {
@@ -364,10 +369,14 @@ glossaryForm.addEventListener("submit", async (event) => {
     const item = await updateWorkspace({
       id: glossaryForm.elements.saved.value, kind: "term", label: glossaryForm.elements.label.value,
       definition: glossaryForm.elements.definition.value,
+      owner: glossaryForm.elements.owner?.value || "",
+      approval: glossaryForm.elements.approval?.value || "draft",
     });
     if (!item) return;
     glossaryForm.elements.saved.value = item.id;
-    get("glossary-status").textContent = "Definition saved.";
+    get("glossary-status").textContent = item.approval === "approved"
+      ? "Approved definition saved."
+      : `Definition saved (${item.approval || "draft"}).`;
   } catch (error) { get("glossary-status").textContent = error.message; }
 });
 

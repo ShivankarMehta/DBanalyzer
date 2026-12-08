@@ -3,13 +3,44 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Database Analyzer is unavailable</title>
+  <title>Database Analyzer offline</title>
+  <style>
+    body { font-family: Georgia, "Times New Roman", serif; margin: 2rem; line-height: 1.5; background: linear-gradient(#f7f3ea, #e8eef5); min-height: 100vh; }
+    main { max-width: 42rem; }
+    pre { white-space: pre-wrap; background: #fff; padding: 1rem; border: 1px solid #ccd; }
+  </style>
 </head>
 <body>
   <main>
-    <h1>Database Analyzer is unavailable</h1>
-    <p>Start the Database Analyzer service and reopen the app to access your workspace and database connections.</p>
-    <a href="/">Try again</a>
+    <h1>Database Analyzer</h1>
+    <p>The Go service is unreachable. You can still review the last cached catalog snapshot below. Live queries, transfers, and AI calls stay unavailable until the service returns.</p>
+    <p><a href="/">Try again</a></p>
+    <h2>Cached catalog</h2>
+    <pre id="offline-catalog">Loading cached catalog…</pre>
   </main>
+  <script>
+    caches.open("database-analyzer-offline-v3").then(cache => cache.match("/offline-catalog.json"))
+      .then(response => response ? response.json() : null)
+      .then(payload => {
+        const target = document.getElementById("offline-catalog");
+        if (!payload) {
+          target.textContent = "No catalog has been cached yet. Open the app online and use AI context export → Cache current catalog.";
+          return;
+        }
+        const lines = [
+          `Saved: ${payload.saved_at || ""}`,
+          `Engine: ${payload.engine || ""}`,
+          `Database: ${payload.database || ""}`,
+          `Snapshot: ${payload.snapshot_id || ""}`,
+          "",
+          "Objects:",
+          ...(payload.objects || []).map(item => `- ${item.kind}: ${item.name}`),
+        ];
+        target.textContent = lines.join("\n");
+      })
+      .catch(() => {
+        document.getElementById("offline-catalog").textContent = "Could not read the offline catalog cache.";
+      });
+  </script>
 </body>
 </html>

@@ -218,8 +218,9 @@ func hostedReadRoute(path string) bool {
 
 func hostedWriteRoute(path string) bool {
 	switch path {
-	case "/account-profile", "/inspect", "/connection-readiness", "/table-page", "/health", "/report", "/report-command", "/report-explain", "/dashboard-drill", "/quality-check", "/export-jobs", "/database-runner", "/product-help",
-		"/workspace", "/database-context", "/health-policy", "/dashboard-xlsx", "/report-xlsx", "/share-qr", "/cancel-job", "/agent-memory", "/ai-audit", "/developer-workflows", "/operations-center", "/agent-tools", "/agent-migrations", "/agent-checkpoints":
+	case "/account-profile", "/inspect", "/connection-readiness", "/table-page", "/health", "/report", "/report-command", "/report-explain", "/dashboard-drill", "/quality-check", "/quality-gate", "/export-jobs", "/database-runner", "/product-help",
+		"/workspace", "/database-context", "/health-policy", "/dashboard-xlsx", "/report-xlsx", "/share-qr", "/cancel-job", "/agent-memory", "/ai-audit", "/developer-workflows", "/operations-center", "/agent-tools", "/agent-migrations", "/agent-checkpoints",
+		"/schedules", "/source-compare", "/ai-context-export", "/keyspace-report", "/search-report", "/investigation":
 		return true
 	}
 	return false

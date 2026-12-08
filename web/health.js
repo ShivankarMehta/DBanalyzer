@@ -387,6 +387,17 @@ healthControls.explain.addEventListener("click", async () => {
     const explanation = get("health-explanation");
     explanation.textContent = result.answer;
     explanation.hidden = false;
+    if (window.AnalyzerUI?.attachTrust) {
+      const host = node("div");
+      window.AnalyzerUI.attachTrust(node, host, {
+        lines: [
+          `Explanation uses ${samples.length} recent health readings.`,
+          "No database rows were queried; values came from stored health samples.",
+        ],
+        open: true,
+      });
+      explanation.before(host);
+    }
     get("health-ai-status").textContent = "";
   } catch (error) {
     if (source === healthSource) get("health-ai-status").textContent = error.message;

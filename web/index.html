@@ -11,6 +11,7 @@
   <meta name="theme-color" content="#202532">
   <script src="/pwa.js" defer></script>
   <script src="/ui-helpers.js" defer></script>
+  <script src="/features.js" defer></script>
   <script src="/reports.js" defer></script>
   <script src="/health.js" defer></script>
   <script src="/dashboard.js" defer></script>
@@ -129,17 +130,21 @@
         <button type="button" role="tab" id="tab-dashboards" data-tool="reports" aria-selected="false" aria-controls="panel-dashboards" tabindex="-1">Dashboards</button>
         <button type="button" role="tab" id="tab-financial" data-tool="reports" aria-selected="false" aria-controls="panel-financial" tabindex="-1">Financial components</button>
         <button type="button" role="tab" id="tab-glossary" data-tool="metrics" aria-selected="false" aria-controls="panel-glossary" tabindex="-1">Terms and metrics</button>
+        <button type="button" role="tab" id="tab-schedules" data-tool="reports" aria-selected="false" aria-controls="panel-schedules" tabindex="-1">Scheduled reports</button>
         <button type="button" role="tab" id="tab-sharing" data-tool="sharing" aria-selected="false" aria-controls="panel-sharing" tabindex="-1">Share data</button>
       </div>
       <div class="workspace-tool-list" role="tablist" aria-label="Operations" data-tool-area="operations" hidden>
         <button type="button" role="tab" id="tab-analysis" data-tool="health" aria-selected="false" aria-controls="panel-analysis" tabindex="-1">Health and analysis</button>
         <button type="button" role="tab" id="tab-operations" data-tool="workspace" aria-selected="false" aria-controls="panel-operations" tabindex="-1">Change center</button>
         <button type="button" role="tab" id="tab-quality" data-tool="health" aria-selected="false" aria-controls="panel-quality" tabindex="-1">Check data quality</button>
+        <button type="button" role="tab" id="tab-source-compare" data-tool="workspace" aria-selected="false" aria-controls="panel-source-compare" tabindex="-1">Compare sources</button>
       </div>
       <div class="workspace-tool-list" role="tablist" aria-label="AI tools" data-tool-area="assistant" hidden>
         <button type="button" role="tab" id="tab-chat" data-tool="ai" aria-selected="false" aria-controls="panel-chat" tabindex="-1">Database Assistant</button>
+        <button type="button" role="tab" id="tab-investigation" data-tool="ai" aria-selected="false" aria-controls="panel-investigation" tabindex="-1">Guided investigation</button>
         <button type="button" role="tab" id="tab-advisor" data-tool="ai" aria-selected="false" aria-controls="panel-advisor" tabindex="-1">Database Advisor</button>
         <button type="button" role="tab" id="tab-documents" data-tool="ai" data-local-document aria-selected="false" aria-controls="panel-documents" tabindex="-1" hidden>Document Analyzer</button>
+        <button type="button" role="tab" id="tab-ai-export" data-tool="ai" aria-selected="false" aria-controls="panel-ai-export" tabindex="-1">AI context export</button>
       </div>
       <div class="workspace-tool-list" role="tablist" aria-label="Settings" data-tool-area="settings" hidden>
         <button type="button" role="tab" id="tab-local-workspaces" data-tool="workspace" aria-selected="false" aria-controls="panel-local-workspaces" tabindex="-1">Workspaces</button>
@@ -1123,6 +1128,8 @@
         <label>Saved term <select name="saved"></select></label>
         <label>Term <input name="label" maxlength="100" required></label>
         <label>Approved definition <textarea name="definition" maxlength="1200" required></textarea></label>
+        <label>Owner <input name="owner" maxlength="80" placeholder="team or person"></label>
+        <label>Approval <select name="approval"><option value="draft">Draft</option><option value="pending">Pending</option><option value="approved">Approved</option><option value="rejected">Rejected</option></select></label>
         <div class="report-actions">
           <button type="submit">Save definition</button>
           <button type="button" id="delete-term">Delete</button>
@@ -1181,6 +1188,8 @@
           <div class="report-actions">
             <button type="submit" id="run-quality">Run check</button>
             <button type="button" id="delete-quality" hidden>Delete saved check</button>
+            <label>CI fail if failing rows &gt; <input id="quality-gate-threshold" type="number" min="0" value="0"></label>
+            <button type="button" id="quality-gate-download">Download CI gate (JUnit)</button>
           </div>
         </form>
         <div class="workspace-card quality-output">
@@ -1188,6 +1197,59 @@
           <p id="quality-status" role="status">Inspect a database to configure checks.</p>
           <div id="quality-results" class="table-wrap"></div>
         </div>
+        </div>
+      </section>
+      <section id="panel-schedules" data-tool="reports" role="tabpanel" aria-labelledby="tab-schedules" hidden>
+        <h2>Scheduled reports</h2>
+        <p class="section-guide">Run a saved report or dashboard on a recurring cadence. Optional HTTPS webhook or email delivery.</p>
+        <form id="schedule-form" class="workspace-card">
+          <label>Label <input name="label" maxlength="100" required></label>
+          <label>Kind <select name="kind"><option value="report">Saved report</option><option value="dashboard">Dashboard</option></select></label>
+          <label>Saved item ID <input name="item_id" required placeholder="Paste a saved report or dashboard ID"></label>
+          <label>Cadence <select name="cron"><option value="hourly">Hourly</option><option value="daily" selected>Daily</option><option value="weekly">Weekly</option></select></label>
+          <label>Webhook (https) <input name="webhook" type="url" placeholder="https://hooks.example.com/..."></label>
+          <label>Email <input name="email" type="email" placeholder="optional@example.com"></label>
+          <div class="report-actions"><button type="submit">Save schedule</button><button type="button" id="schedule-refresh">Refresh</button></div>
+        </form>
+        <p id="schedule-status" role="status"></p>
+        <div id="schedule-list"></div>
+      </section>
+      <section id="panel-source-compare" data-tool="workspace" role="tabpanel" aria-labelledby="tab-source-compare" hidden>
+        <h2>Compare sources</h2>
+        <p class="section-guide">Diff catalogs between two inspected snapshots. Optional live connections enable bounded row sampling.</p>
+        <form id="source-compare-form" class="workspace-card">
+          <label>Left snapshot ID <input name="left_snapshot_id" required></label>
+          <label>Right snapshot ID <input name="right_snapshot_id" required></label>
+          <label>Sample rows <input name="sample_rows" type="number" min="0" max="25" value="5"></label>
+          <button type="submit">Compare</button>
+        </form>
+        <p id="source-compare-status" role="status"></p>
+        <div id="source-compare-results"></div>
+      </section>
+      <section id="panel-investigation" data-tool="ai" role="tabpanel" aria-labelledby="tab-investigation" hidden>
+        <h2>Guided investigation</h2>
+        <p class="section-guide">Run a visible investigate → evidence → handoff checklist without leaving the app.</p>
+        <form id="investigation-form" class="workspace-card">
+          <label>Title <input name="title" maxlength="100" placeholder="Morning revenue check"></label>
+          <label>Question <textarea name="question" maxlength="500" required></textarea></label>
+          <button type="submit">Start investigation</button>
+        </form>
+        <p id="investigation-status" role="status"></p>
+        <div id="investigation-results"></div>
+      </section>
+      <section id="panel-ai-export" data-tool="ai" role="tabpanel" aria-labelledby="tab-ai-export" hidden>
+        <h2>Governed AI context export</h2>
+        <p class="section-guide">Download a Markdown/JSON pack that respects policies, glossary, and approved objects.</p>
+        <form id="ai-context-export-form" class="workspace-card">
+          <button type="submit">Build export pack</button>
+        </form>
+        <p id="ai-context-export-status" role="status"></p>
+        <pre id="ai-context-export-result" class="workspace-card"></pre>
+        <div class="workspace-card">
+          <h3>Offline catalog resume</h3>
+          <p>Cache the current catalog snapshot in the service worker for laptop use when the Go process is briefly unavailable.</p>
+          <button type="button" id="offline-cache-snapshot">Cache current catalog</button>
+          <p id="offline-cache-status" role="status"></p>
         </div>
       </section>
       <section id="panel-chat" data-tool="ai" role="tabpanel" aria-labelledby="tab-chat" hidden>
@@ -1245,7 +1307,7 @@
           <p>Choose PostgreSQL with pgvector or MariaDB 11.7+. Use an account that can create and write the document index and install the embedding model in Ollama.</p>
           <button type="button" id="document-use-current">Use the active database connection</button>
           <div class="report-fields">
-            <label>Vector storage <select name="engine"><option value="postgresql">PostgreSQL with pgvector</option><option value="mariadb">MariaDB native vectors</option></select></label>
+            <label>Vector storage <select name="engine"><option value="local">Local app state (zero-ops)</option><option value="postgresql">PostgreSQL with pgvector</option><option value="mariadb">MariaDB native vectors</option></select></label>
             <label>Host <input name="host" required></label>
             <label>Port <input name="port" type="number" min="1" max="65535" value="5432" required></label>
             <label>Database <input name="database" required></label>

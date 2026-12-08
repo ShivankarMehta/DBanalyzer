@@ -670,13 +670,28 @@ function documentDestination() {
   return { engine, model: model.trim(), config: { ...config, tls: Boolean(tls) } };
 }
 documentUploadForm.elements.engine.addEventListener("change", () => {
-  const maria = documentUploadForm.elements.engine.value === "mariadb";
+  const engine = documentUploadForm.elements.engine.value;
+  const local = engine === "local";
+  const maria = engine === "mariadb";
   const namespace = documentUploadForm.elements.namespace;
-  namespace.disabled = maria;
-  get("document-namespace-label").hidden = maria;
+  namespace.disabled = maria || local;
+  get("document-namespace-label").hidden = maria || local;
+  for (const name of ["host", "port", "database", "user", "password"]) {
+    const field = documentUploadForm.elements[name];
+    if (!field) continue;
+    field.disabled = local;
+    field.required = !local && name !== "password";
+    field.closest("label")?.toggleAttribute("hidden", local);
+  }
+  const tls = documentUploadForm.elements.tls;
+  if (tls) {
+    tls.disabled = local;
+    tls.closest("label")?.toggleAttribute("hidden", local);
+  }
   const port = documentUploadForm.elements.port;
-  if (port.value === (maria ? "5432" : "3306")) port.value = maria ? "3306" : "5432";
+  if (!local && port.value === (maria ? "5432" : "3306")) port.value = maria ? "3306" : "5432";
 });
+documentUploadForm.elements.engine.dispatchEvent(new Event("change"));
 get("document-use-current").addEventListener("click", () => {
   const status = get("document-upload-status");
   const source = reportSource;
@@ -704,8 +719,10 @@ documentUploadForm.addEventListener("submit", async event => {
     status.textContent = "Choose a PDF up to 64 MiB.";
     return;
   }
-  if (!window.confirm("Create the document index table if needed and write this PDF’s text and embeddings to the selected database?")) return;
   const { engine, config, model } = documentDestination();
+  const local = engine === "local";
+  if (!local && !window.confirm("Create the document index table if needed and write this PDF’s text and embeddings to the selected database?")) return;
+  if (local && !window.confirm("Index this PDF into the local app state directory (no external database required)?")) return;
   const payload = new FormData();
   payload.set("config", JSON.stringify(config));
   payload.set("model", model);
@@ -715,11 +732,12 @@ documentUploadForm.addEventListener("submit", async event => {
   button.disabled = true;
   status.textContent = "Uploading and indexing. Large PDFs can take several minutes.";
   try {
-    const response = await fetch("/document-upload", { method: "POST", headers: workspaceHeaders(), body: payload });
+    const path = local ? "/document-upload?storage=local" : "/document-upload";
+    const response = await fetch(path, { method: "POST", headers: workspaceHeaders(), body: payload });
     const result = await response.json();
     if (!response.ok) throw new Error(result.error);
     documentQuestionForm.elements.id.value = result.id;
-    status.textContent = `Indexed ${result.chunks} text chunks. Document ID: ${result.id}`;
+    status.textContent = `Indexed ${result.chunks} text chunks${local ? " locally" : ""}. Document ID: ${result.id}`;
     get("document-answer").hidden = true;
   } catch (error) {
     status.textContent = error.message;
@@ -743,12 +761,22 @@ documentQuestionForm.addEventListener("submit", async event => {
   answer.hidden = true;
   status.textContent = "Finding relevant pages and preparing an answer…";
   try {
-    const result = await post("/ask", { mode: "document", document: { ...documentDestination(), ...Object.fromEntries(new FormData(documentQuestionForm)) } });
+    const destination = documentDestination();
+    const payload = destination.engine === "local"
+      ? { mode: "document", local_document: { ...Object.fromEntries(new FormData(documentQuestionForm)), model: destination.model } }
+      : { mode: "document", document: { ...destination, ...Object.fromEntries(new FormData(documentQuestionForm)) } };
+    const result = await post("/ask", payload);
     const excerpts = node("ul");
-    for (const excerpt of result.excerpts) excerpts.append(node("li", `Page ${excerpt.page}: ${excerpt.text}`));
+    for (const excerpt of result.excerpts || []) excerpts.append(node("li", `Page ${excerpt.page}: ${excerpt.text}`));
     answer.replaceChildren(node("h3", "Answer"), node("p", result.answer), node("h4", "Retrieved excerpts"), excerpts);
+    if (window.AnalyzerUI?.attachTrust) {
+      window.AnalyzerUI.attachTrust(node, answer, {
+        excerpts: result.excerpts, masked: result.trust?.masked, truncated: result.trust?.truncated,
+        title: "Answer trust", open: true,
+      });
+    }
     answer.hidden = false;
-    status.textContent = "";
+    status.textContent = result.storage === "local" ? "Answered from local document index." : "";
   } catch (error) {
     status.textContent = error.message;
   } finally {

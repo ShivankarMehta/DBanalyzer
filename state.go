@@ -39,7 +39,7 @@ func openAppState(dir string) (*appState, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	_, err = db.Exec(developerSchema + operationsSchema + agentMigrationSchema + checkpointSchema + `
+	_, err = db.Exec(developerSchema + operationsSchema + agentMigrationSchema + checkpointSchema + scheduleSchema + localDocumentSchema + `
 		CREATE TABLE IF NOT EXISTS snapshots(id TEXT PRIMARY KEY,meta BLOB NOT NULL);
 		CREATE TABLE IF NOT EXISTS local_profiles(id TEXT PRIMARY KEY,name TEXT NOT NULL COLLATE NOCASE UNIQUE);
 		CREATE TABLE IF NOT EXISTS hosted_profile_settings(username TEXT PRIMARY KEY,display_name TEXT NOT NULL);
@@ -122,6 +122,7 @@ func (s *appState) startWorkers(ctx context.Context) error {
 	}
 	go s.runDeveloperWorker(ctx)
 	go s.runOpsAlertWorker(ctx)
+	go s.runScheduleWorker(ctx)
 	if err := s.purgeAgentMemory(ctx); err != nil {
 		return err
 	}

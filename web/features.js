@@ -173,8 +173,7 @@
 
   const investigationForm = document.getElementById("investigation-form");
   if (investigationForm) {
-    investigationForm.addEventListener("submit", async (event) => {
-      event.preventDefault();
+    async function runInvestigation(action) {
       const status = get("investigation-status");
       const out = get("investigation-results");
       const data = Object.fromEntries(new FormData(investigationForm));
@@ -182,23 +181,36 @@
         status.textContent = "Inspect a source first.";
         return;
       }
-      status.textContent = "Running guided investigation…";
+      status.textContent = action === "continue" ? "Continuing investigation…" : "Running guided investigation…";
       out.replaceChildren();
       try {
         const result = await post("/investigation", {
-          action: "start",
+          action,
           snapshot_id: schema.snapshot_id,
           question: data.question,
           title: data.title || "Investigation",
+          session_id: data.session_id || undefined,
+          use_memory: Boolean(investigationForm.elements.use_memory?.checked),
         });
+        if (result.session_id && investigationForm.elements.session_id) {
+          investigationForm.elements.session_id.value = result.session_id;
+        }
         const list = node("ol");
         for (const step of result.steps || []) {
           list.append(node("li", `${step.label}: ${step.status}${step.detail ? " — " + step.detail : ""}`));
         }
         out.append(node("h3", "Checklist"), list, node("h3", "Answer"), node("p", result.answer || ""));
+        if (result.sql) out.append(node("h3", "SQL evidence"), node("pre", result.sql));
+        if (result.chart) out.append(node("p", `Chart: ${result.chart}`));
+        if (result.evidence?.rows) {
+          out.append(node("h3", "Evidence preview"), tableFromRows(result.evidence.headers || ["col"], result.evidence.rows.slice(0, 8)));
+        }
+        if (result.memory?.length) {
+          out.append(node("h3", "Session memory"), node("pre", result.memory.join("\n")));
+        }
         if (window.AnalyzerUI?.attachTrust) {
           window.AnalyzerUI.attachTrust(node, out, {
-            lines: ["Guided investigation used schema retrieval and optional report evidence.", "Expand checkpoints to hand off after review."],
+            lines: ["Guided investigation used schema retrieval, NL analytics evidence, and optional memory.", "Continue turns reuse the session; hand off after review."],
             open: true,
           });
         }
@@ -216,6 +228,119 @@
           out.append(handoff);
         }
         status.textContent = "Investigation complete.";
+      } catch (error) {
+        status.textContent = error.message;
+      }
+    }
+    investigationForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      await runInvestigation("start");
+    });
+    document.getElementById("investigation-continue")?.addEventListener("click", async () => {
+      await runInvestigation("continue");
+    });
+  }
+
+  const nlForm = document.getElementById("nl-analytics-form");
+  if (nlForm) {
+    nlForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const status = get("nl-analytics-status");
+      const out = get("nl-analytics-results");
+      const data = Object.fromEntries(new FormData(nlForm));
+      if (!schema?.snapshot_id) {
+        status.textContent = "Inspect a source first.";
+        return;
+      }
+      status.textContent = "Running NL analytics…";
+      out.replaceChildren();
+      try {
+        const result = await post("/nl-analytics", {
+          action: data.action || "ask",
+          snapshot_id: schema.snapshot_id,
+          question: data.question,
+          dialect: data.dialect || undefined,
+          session_id: data.session_id || undefined,
+          ...reportSource,
+        });
+        if (result.session_id && nlForm.elements.session_id) nlForm.elements.session_id.value = result.session_id;
+        out.append(node("h3", "Schema links"));
+        out.append(tableFromRows(
+          ["Table", "Columns", "FKs", "Score"],
+          (result.schema_links || []).map((hit) => [hit.table, (hit.columns || []).join(", "), (hit.foreign_keys || []).join(", "), hit.score]),
+        ));
+        if (result.sql) out.append(node("h3", `SQL (${result.dialect || "auto"})`), node("pre", result.sql));
+        if (result.corrections?.length) {
+          out.append(node("h3", "Self-correction loop"));
+          out.append(tableFromRows(
+            ["Attempt", "Status", "Detail"],
+            result.corrections.map((item) => [item.attempt, item.status, item.detail || ""]),
+          ));
+        }
+        if (result.evidence?.rows) {
+          out.append(node("h3", "Evidence"), tableFromRows(result.evidence.headers || ["col"], result.evidence.rows.slice(0, 10)));
+        }
+        if (result.answer) out.append(node("h3", "Answer"), node("p", result.answer));
+        if (window.AnalyzerUI?.attachTrust) {
+          window.AnalyzerUI.attachTrust(node, out, {
+            lines: ["NL analytics used schema linking, glossary RAG when available, and a validated report path.", "Self-correction rewrites after observe failures or empty results."],
+            open: true,
+          });
+        }
+        status.textContent = "NL analytics complete.";
+      } catch (error) {
+        status.textContent = error.message;
+      }
+    });
+  }
+
+  const retrievalForm = document.getElementById("retrieval-ai-form");
+  if (retrievalForm) {
+    retrievalForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const status = get("retrieval-ai-status");
+      const out = get("retrieval-ai-results");
+      const data = Object.fromEntries(new FormData(retrievalForm));
+      if (!schema?.snapshot_id && data.action !== "list") {
+        status.textContent = "Inspect a source first.";
+        return;
+      }
+      status.textContent = "Running retrieval AI…";
+      out.replaceChildren();
+      try {
+        const result = await post("/retrieval-ai", {
+          action: data.action || "search",
+          snapshot_id: schema?.snapshot_id,
+          name: data.name || undefined,
+          index_id: data.index_id || undefined,
+          query: data.query || undefined,
+          keyword: data.keyword || undefined,
+        });
+        if (result.index_id && retrievalForm.elements.index_id) retrievalForm.elements.index_id.value = result.index_id;
+        if (result.indexes?.length) {
+          out.append(node("h3", "Indexes"), tableFromRows(
+            ["ID", "Name", "Model", "Chunks"],
+            result.indexes.map((item) => [item.id, item.name, item.model, item.chunks]),
+          ));
+        }
+        if (result.hits?.length) {
+          out.append(node("h3", `Hits (${result.mode || "hybrid"})`));
+          out.append(tableFromRows(
+            ["Source", "Kind", "Score", "Content"],
+            result.hits.map((hit) => [hit.source, hit.kind, Number(hit.score || 0).toFixed(3), hit.content]),
+          ));
+        }
+        if (result.compressed_context) out.append(node("h3", "Compressed RAG context"), node("pre", result.compressed_context));
+        if (result.nodes?.length) {
+          out.append(node("h3", "Schema graph"));
+          out.append(tableFromRows(["Node", "Kind"], result.nodes.slice(0, 30).map((item) => [item.label, item.kind])));
+          out.append(tableFromRows(
+            ["From", "To", "Label"],
+            (result.edges || []).slice(0, 40).map((edge) => [edge.source, edge.target, edge.label || ""]),
+          ));
+        }
+        if (result.chunks) status.textContent = `Indexed ${result.chunks} chunks (${result.mode || "ok"}).`;
+        else status.textContent = "Retrieval complete.";
       } catch (error) {
         status.textContent = error.message;
       }

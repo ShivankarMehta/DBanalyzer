@@ -142,6 +142,8 @@
       <div class="workspace-tool-list" role="tablist" aria-label="AI tools" data-tool-area="assistant" hidden>
         <button type="button" role="tab" id="tab-chat" data-tool="ai" aria-selected="false" aria-controls="panel-chat" tabindex="-1">Database Assistant</button>
         <button type="button" role="tab" id="tab-investigation" data-tool="ai" aria-selected="false" aria-controls="panel-investigation" tabindex="-1">Guided investigation</button>
+        <button type="button" role="tab" id="tab-nl-analytics" data-tool="ai" aria-selected="false" aria-controls="panel-nl-analytics" tabindex="-1">NL analytics</button>
+        <button type="button" role="tab" id="tab-retrieval-ai" data-tool="ai" aria-selected="false" aria-controls="panel-retrieval-ai" tabindex="-1">Retrieval AI</button>
         <button type="button" role="tab" id="tab-advisor" data-tool="ai" aria-selected="false" aria-controls="panel-advisor" tabindex="-1">Database Advisor</button>
         <button type="button" role="tab" id="tab-documents" data-tool="ai" data-local-document aria-selected="false" aria-controls="panel-documents" tabindex="-1" hidden>Document Analyzer</button>
         <button type="button" role="tab" id="tab-ai-export" data-tool="ai" aria-selected="false" aria-controls="panel-ai-export" tabindex="-1">AI context export</button>
@@ -193,6 +195,35 @@
           </li>
         </ol>
         <p class="scale-note">Connector cards are labeled Supported, SQL preset, Metadata, or Preview so you know which engines are production-ready versus early surface area.</p>
+      </section>
+      <section class="product-section" aria-labelledby="home-nl-analytics-title">
+        <div class="heading">
+          <div>
+            <h3 id="home-nl-analytics-title">Natural language &amp; analytics</h3>
+            <p>Supporting research features for grounded NL→SQL, self-correction, and multi-turn investigate-then-report.</p>
+          </div>
+          <button type="button" data-workspace-target="tab-nl-analytics">Open NL analytics</button>
+        </div>
+        <dl class="home-optimization-grid">
+          <div><dt>NL → SQL with schema linking</dt><dd>Questions link to tables, columns, and foreign keys, then draft a validated plan with glossary and business-rule RAG.</dd></div>
+          <div><dt>Self-correcting execute loops</dt><dd>Run → observe errors or empty results → rewrite up to a few attempts before packaging SQL evidence.</dd></div>
+          <div><dt>Investigate then report</dt><dd>Multi-turn sessions keep memory, SQL evidence, and optional charts across follow-up questions.</dd></div>
+          <div><dt>Multi-dialect / large schemas</dt><dd>Dialect adapters and budgeted schema retrieval keep large catalogs usable without dumping every object into the prompt.</dd></div>
+        </dl>
+      </section>
+      <section class="product-section" aria-labelledby="home-retrieval-ai-title">
+        <div class="heading">
+          <div>
+            <h3 id="home-retrieval-ai-title">Retrieval &amp; AI memory</h3>
+            <p>Managed embeddings and hybrid retrieval keep answers grounded in schema, glossary, and document memory.</p>
+          </div>
+          <button type="button" data-workspace-target="tab-retrieval-ai">Open retrieval AI</button>
+        </div>
+        <dl class="home-optimization-grid">
+          <div><dt>Managed embeddings + indexes</dt><dd>Index notes, glossary, or schema snippets into workspace vector stores (keyword-only when embeddings are unavailable).</dd></div>
+          <div><dt>Hybrid search for RAG</dt><dd>Combine vector similarity, SQL/attribute filters, and full-text cues, then re-rank with RRF and compress context for the model.</dd></div>
+          <div><dt>Schema / metadata graph</dt><dd>Retrieve neighboring tables and FK edges so answers stay grounded in the catalog graph, not just keyword hits.</dd></div>
+        </dl>
       </section>
       <section class="product-section" aria-labelledby="home-optimization-title">
         <div class="heading">
@@ -1228,14 +1259,70 @@
       </section>
       <section id="panel-investigation" data-tool="ai" role="tabpanel" aria-labelledby="tab-investigation" hidden>
         <h2>Guided investigation</h2>
-        <p class="section-guide">Run a visible investigate → evidence → handoff checklist without leaving the app.</p>
+        <p class="section-guide">Run a visible investigate → evidence → handoff checklist without leaving the app. Continue turns keep session memory, SQL evidence, and charts.</p>
         <form id="investigation-form" class="workspace-card">
           <label>Title <input name="title" maxlength="100" placeholder="Morning revenue check"></label>
           <label>Question <textarea name="question" maxlength="500" required></textarea></label>
-          <button type="submit">Start investigation</button>
+          <label class="check"><input type="checkbox" name="use_memory"> Include assistant memory</label>
+          <input type="hidden" name="session_id" value="">
+          <div class="report-actions">
+            <button type="submit">Start investigation</button>
+            <button type="button" id="investigation-continue">Continue turn</button>
+          </div>
         </form>
         <p id="investigation-status" role="status"></p>
         <div id="investigation-results"></div>
+      </section>
+      <section id="panel-nl-analytics" data-tool="ai" role="tabpanel" aria-labelledby="tab-nl-analytics" hidden>
+        <h2>Natural language analytics</h2>
+        <p class="section-guide">Schema-linked NL→SQL with glossary RAG, dialect rendering, and self-correcting execute → observe → rewrite loops.</p>
+        <form id="nl-analytics-form" class="workspace-card">
+          <label>Question <textarea name="question" maxlength="2000" required placeholder="Which customers placed the most orders?"></textarea></label>
+          <label>Dialect
+            <select name="dialect">
+              <option value="">Auto from source</option>
+              <option value="sqlite">SQLite</option>
+              <option value="mysql">MySQL / MariaDB</option>
+              <option value="postgresql">PostgreSQL</option>
+              <option value="sqlserver">SQL Server</option>
+              <option value="bigquery">BigQuery</option>
+              <option value="snowflake">Snowflake</option>
+              <option value="mongodb">MongoDB</option>
+            </select>
+          </label>
+          <label>Action
+            <select name="action">
+              <option value="ask">Ask (execute + self-correct)</option>
+              <option value="plan">Plan only</option>
+              <option value="link">Schema link only</option>
+            </select>
+          </label>
+          <input type="hidden" name="session_id" value="">
+          <button type="submit">Run NL analytics</button>
+        </form>
+        <p id="nl-analytics-status" role="status"></p>
+        <div id="nl-analytics-results"></div>
+      </section>
+      <section id="panel-retrieval-ai" data-tool="ai" role="tabpanel" aria-labelledby="tab-retrieval-ai" hidden>
+        <h2>Retrieval &amp; AI memory</h2>
+        <p class="section-guide">Managed embedding indexes, hybrid vector + filter + full-text retrieval with RRF re-rank/compress, and schema-graph grounding.</p>
+        <form id="retrieval-ai-form" class="workspace-card">
+          <label>Action
+            <select name="action">
+              <option value="seed-schema">Seed schema embeddings</option>
+              <option value="search">Hybrid search</option>
+              <option value="graph">Schema graph retrieve</option>
+              <option value="list">List indexes</option>
+            </select>
+          </label>
+          <label>Index name <input name="name" maxlength="120" placeholder="schema-demo"></label>
+          <label>Index ID <input name="index_id" maxlength="80" placeholder="optional for search"></label>
+          <label>Query <textarea name="query" maxlength="2000" placeholder="settled order totals by region"></textarea></label>
+          <label>Keyword <input name="keyword" maxlength="200" placeholder="optional full-text cue"></label>
+          <button type="submit">Run retrieval</button>
+        </form>
+        <p id="retrieval-ai-status" role="status"></p>
+        <div id="retrieval-ai-results"></div>
       </section>
       <section id="panel-ai-export" data-tool="ai" role="tabpanel" aria-labelledby="tab-ai-export" hidden>
         <h2>Governed AI context export</h2>

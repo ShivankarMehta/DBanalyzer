@@ -125,7 +125,7 @@ var demoEvents = []record{
 		"geo": record{"country": "AU", "region": "NSW"}, "session_id": "sess-00008", "product_sku": "SKU-002"},
 }
 
-func inspectDemoDocuments(_ context.Context, _ inspection) (string, []object, error) {
+func inspectDemoDocuments(ctx context.Context, request inspection) (string, []object, error) {
 	demo := demos["demo-mongodb"]
 	obj := newObject("events", "collection")
 	count := len(demoEvents)
@@ -149,7 +149,17 @@ func inspectDemoDocuments(_ context.Context, _ inspection) (string, []object, er
 		obj.Fields = append(obj.Fields, field)
 	}
 	sort.Slice(obj.Fields, func(i, j int) bool { return obj.Fields[i]["name"].(string) < obj.Fields[j]["name"].(string) })
-	return demo.Label, []object{obj}, nil
+	_, fixtureObjects, err := inspectSQLite(ctx, request)
+	if err != nil {
+		return "", nil, err
+	}
+	objects := []object{obj}
+	for _, fixtureObject := range fixtureObjects {
+		if fixtureObject.Name != obj.Name {
+			objects = append(objects, fixtureObject)
+		}
+	}
+	return demo.Label, objects, nil
 }
 
 func seedDemoDocuments(ctx context.Context, db *sql.Tx) error {

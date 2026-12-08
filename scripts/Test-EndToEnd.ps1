@@ -54,7 +54,13 @@ $reportArgs = $source + $plan + @{ snapshot_id = $snapshot }
 $report = Invoke-App '/report' $reportArgs
 Assert-Check ($report.rows.Count -gt 5 -and $report.categories.Count -gt 0) 'Live grouped report and chart categories'
 $detail = Invoke-App '/dashboard-drill' ($reportArgs + @{ category = $report.categories[0] })
-Assert-Check ($detail.rows.Count -eq [int]$report.rows[0][1]) "Dashboard drill-down matches chart count ($($detail.rows.Count))"
+$categoryTotal = [int]$report.rows[0][1]
+$customerColumn = [array]::IndexOf($detail.headers, 'customer_id')
+Assert-Check ($customerColumn -ge 0 -and $detail.rows.Count -gt 0) 'Dashboard drill-down includes the selected category field'
+$wrongCategory = @($detail.rows | Where-Object { $_[$customerColumn] -ne $report.rows[0][0] })
+$expectedRows = [Math]::Min($categoryTotal, 500)
+Assert-Check ($wrongCategory.Count -eq 0 -and $detail.rows.Count -eq $expectedRows -and
+    [bool]$detail.limited -eq ($categoryTotal -gt $expectedRows)) "Dashboard drill-down shows $expectedRows of $categoryTotal matching records with the correct preview status"
 $quality = Invoke-App '/quality-check' ($source + @{ snapshot_id = $snapshot; check = @{ table = 'orders'; rule = 'missing'; fields = @('customer_id') } })
 Assert-Check ($quality.failing -eq 0) 'Read-only data quality check'
 $duplicates = Invoke-App '/quality-check' ($source + @{ snapshot_id = $snapshot; check = @{ table = 'customer_contacts'; rule = 'duplicate'; fields = @('email') } })

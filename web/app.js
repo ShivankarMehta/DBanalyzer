@@ -721,8 +721,18 @@ documentUploadForm.addEventListener("submit", async event => {
   }
   const { engine, config, model } = documentDestination();
   const local = engine === "local";
-  if (!local && !window.confirm("Create the document index table if needed and write this PDF’s text and embeddings to the selected database?")) return;
-  if (local && !window.confirm("Index this PDF into the local app state directory (no external database required)?")) return;
+  const approved = window.AnalyzerUI?.confirmWrite
+    ? await window.AnalyzerUI.confirmWrite({
+      title: local ? "Confirm local document index write" : "Confirm database document index write",
+      detail: local
+        ? "Index this PDF into the local app state directory (no external database required)."
+        : "Create the document index table if needed and write this PDF’s text and embeddings to the selected database.",
+      confirmLabel: "Index PDF",
+    })
+    : window.confirm(local
+      ? "Index this PDF into the local app state directory (no external database required)?"
+      : "Create the document index table if needed and write this PDF’s text and embeddings to the selected database?");
+  if (!approved) return;
   const payload = new FormData();
   payload.set("config", JSON.stringify(config));
   payload.set("model", model);
@@ -1797,7 +1807,15 @@ function renderChatThread() {
       if (!evidence && !plan && used?.length) trustLines.push("Answer grounded in inspected schema objects listed below.");
       if (!evidence && !plan && !used?.length && chatMode === "help") trustLines.push("Built-in product help — no database rows were queried.");
       if (!evidence && !plan && !used?.length && chatMode !== "help") trustLines.push("No query evidence attached; verify against Explore tables or SQL Runner.");
-      if (window.AnalyzerUI?.trustPanel) {
+      if (window.AnalyzerUI?.groundingPanel) {
+        item.append(window.AnalyzerUI.groundingPanel(node, {
+          title: "What grounded this answer?",
+          used,
+          sql: evidence?.sql || evidence?.mongosh,
+          evidence,
+          open: Boolean(evidence || used?.length),
+        }));
+      } else if (window.AnalyzerUI?.trustPanel) {
         item.append(window.AnalyzerUI.trustPanel(node, { lines: trustLines, used, open: Boolean(evidence && plan) }));
       } else if (used?.length) {
         item.append(node("small", `Schema consulted: ${used.join(", ")}`, "schema-used"));

@@ -114,6 +114,15 @@ func TestRetrievalSchemaGraphAndKeywordIndex(t *testing.T) {
 	if len(search.Hits) == 0 || search.Compressed == "" {
 		t.Fatalf("hybrid search = %+v", search)
 	}
+	reindexed, err := state.runRetrievalAI(ctx, retrievalAIRequest{
+		Action: "reindex", Snapshot: catalog.SnapshotID, IndexID: indexed.IndexID, Name: "demo-memory",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reindexed.IndexID == "" || reindexed.Mode != "reindex" || reindexed.Chunks == 0 {
+		t.Fatalf("reindex = %+v", reindexed)
+	}
 }
 
 func TestInvestigationContinueFields(t *testing.T) {

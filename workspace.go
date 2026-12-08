@@ -196,7 +196,8 @@ func (s *appState) saveWorkspaceItem(ctx context.Context, input workspaceRequest
 		if err := s.validateMetric(ctx, input.Snapshot, &item); err != nil {
 			return item, err
 		}
-	case "term":
+	case "term", "rule":
+		item.Kind = strings.ToLower(strings.TrimSpace(item.Kind))
 		item.Definition = strings.TrimSpace(item.Definition)
 		if item.Definition == "" || len([]rune(item.Definition)) > 1200 {
 			return item, errors.New("enter a definition of up to 1,200 characters")
@@ -260,8 +261,8 @@ func (s *appState) relevantGlossary(ctx context.Context, snapshot, question stri
 	matches := []workspaceItem{}
 	for _, item := range items {
 		phrase := strings.Join(words(item.Label), " ")
-		if (item.Kind == "term" || item.Kind == "metric") && phrase != "" && strings.Contains(text, " "+phrase+" ") {
-			matches = append(matches, workspaceItem{Label: item.Label, Definition: item.Definition, Plan: item.Plan})
+		if (item.Kind == "term" || item.Kind == "metric" || item.Kind == "rule") && phrase != "" && strings.Contains(text, " "+phrase+" ") {
+			matches = append(matches, workspaceItem{Label: item.Label, Definition: item.Definition, Plan: item.Plan, Kind: item.Kind, Approval: item.Approval, Owner: item.Owner})
 			if len(matches) == 5 {
 				break
 			}

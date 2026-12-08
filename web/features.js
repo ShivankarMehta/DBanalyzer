@@ -119,16 +119,21 @@
       event.preventDefault();
       const status = get("ai-context-export-status");
       const out = get("ai-context-export-result");
+      const badges = get("ai-context-export-badges");
       if (!schema?.snapshot_id) {
         status.textContent = "Inspect a source first.";
         return;
       }
       status.textContent = "Building governed context pack…";
+      if (badges) badges.replaceChildren();
       try {
         const result = await post("/ai-context-export", {
           snapshot_id: schema.snapshot_id,
           format: "both",
         });
+        if (badges && window.AnalyzerUI?.policyBadges) {
+          badges.replaceChildren(...window.AnalyzerUI.policyBadges(node, result).children);
+        }
         out.textContent = result.markdown || JSON.stringify(result, null, 2);
         const blob = new Blob([result.markdown || JSON.stringify(result, null, 2)], { type: "text/markdown" });
         const link = node("a", "Download pack");
@@ -281,7 +286,16 @@
           out.append(node("h3", "Evidence"), tableFromRows(result.evidence.headers || ["col"], result.evidence.rows.slice(0, 10)));
         }
         if (result.answer) out.append(node("h3", "Answer"), node("p", result.answer));
-        if (window.AnalyzerUI?.attachTrust) {
+        if (window.AnalyzerUI?.groundingPanel) {
+          out.append(window.AnalyzerUI.groundingPanel(node, {
+            schemaLinks: result.schema_links,
+            glossary: result.glossary,
+            sql: result.sql,
+            evidence: result.evidence,
+            used: (result.schema_links || []).map((hit) => hit.table).filter(Boolean),
+            open: true,
+          }));
+        } else if (window.AnalyzerUI?.attachTrust) {
           window.AnalyzerUI.attachTrust(node, out, {
             lines: ["NL analytics used schema linking, glossary RAG when available, and a validated report path.", "Self-correction rewrites after observe failures or empty results."],
             open: true,
@@ -294,6 +308,100 @@
     });
   }
 
+  function renderEmbeddingStatus(indexes) {
+    const body = get("retrieval-index-status-body");
+    if (!body) return;
+    body.replaceChildren();
+    if (!indexes?.length) {
+      body.append(node("p", "No managed embedding indexes yet. Seed schema or run hybrid search after indexing.", "scale-note"));
+      return;
+    }
+    const grid = node("div", undefined, "embedding-status-grid");
+    for (const item of indexes) {
+      const card = node("article", undefined, "ops-card");
+      card.append(
+        node("h4", item.name || item.id),
+        node("p", `Model ${item.model || "keyword"} · ${item.chunks || 0} chunks`),
+        node("p", item.created ? `Created ${new Date(Number(item.created) * 1000).toLocaleString()}` : "Ready", "scale-note"),
+      );
+      const actions = node("div", undefined, "report-actions");
+      const use = node("button", "Use in playground");
+      use.type = "button";
+      use.addEventListener("click", () => {
+        const form = document.getElementById("retrieval-ai-form");
+        if (form?.elements?.index_id) form.elements.index_id.value = item.id;
+        if (form?.elements?.name) form.elements.name.value = item.name || "";
+        if (form?.elements?.action) form.elements.action.value = "search";
+        get("retrieval-ai-status").textContent = `Selected index ${item.id}.`;
+      });
+      const reindex = node("button", "Reindex");
+      reindex.type = "button";
+      reindex.addEventListener("click", async () => {
+        await runRetrievalReindex(item.id, item.name);
+      });
+      actions.append(use, reindex);
+      card.append(actions);
+      grid.append(card);
+    }
+    body.append(grid);
+  }
+
+  async function refreshEmbeddingStatus() {
+    const status = get("retrieval-ai-status");
+    try {
+      const result = await post("/retrieval-ai", { action: "list" });
+      renderEmbeddingStatus(result.indexes || []);
+      if (status) status.textContent = `${(result.indexes || []).length} embedding index(es).`;
+      return result.indexes || [];
+    } catch (error) {
+      if (status) status.textContent = error.message;
+      return [];
+    }
+  }
+
+  async function runRetrievalReindex(indexId, name) {
+    const status = get("retrieval-ai-status");
+    if (!schema?.snapshot_id) {
+      status.textContent = "Inspect a source first.";
+      return;
+    }
+    const ok = window.AnalyzerUI?.confirmWrite
+      ? await window.AnalyzerUI.confirmWrite({
+        title: "Confirm embedding reindex",
+        detail: "Reindex replaces the selected managed embedding index with a fresh schema + glossary seed.",
+        payload: { action: "reindex", index_id: indexId, name },
+        confirmLabel: "Reindex",
+      })
+      : window.confirm("Reindex managed embeddings?");
+    if (!ok) {
+      status.textContent = "Reindex cancelled.";
+      return;
+    }
+    status.textContent = "Reindexing embeddings…";
+    try {
+      const result = await post("/retrieval-ai", {
+        action: "reindex",
+        snapshot_id: schema.snapshot_id,
+        index_id: indexId || undefined,
+        name: name || undefined,
+      });
+      const form = document.getElementById("retrieval-ai-form");
+      if (result.index_id && form?.elements?.index_id) form.elements.index_id.value = result.index_id;
+      status.textContent = `Reindexed ${result.chunks || 0} chunks (${result.index_id || "ok"}).`;
+      await refreshEmbeddingStatus();
+    } catch (error) {
+      status.textContent = error.message;
+    }
+  }
+
+  document.getElementById("retrieval-refresh-indexes")?.addEventListener("click", () => {
+    void refreshEmbeddingStatus();
+  });
+  document.getElementById("retrieval-reindex")?.addEventListener("click", () => {
+    const form = document.getElementById("retrieval-ai-form");
+    void runRetrievalReindex(form?.elements?.index_id?.value, form?.elements?.name?.value);
+  });
+
   const retrievalForm = document.getElementById("retrieval-ai-form");
   if (retrievalForm) {
     retrievalForm.addEventListener("submit", async (event) => {
@@ -303,6 +411,10 @@
       const data = Object.fromEntries(new FormData(retrievalForm));
       if (!schema?.snapshot_id && data.action !== "list") {
         status.textContent = "Inspect a source first.";
+        return;
+      }
+      if (data.action === "reindex") {
+        await runRetrievalReindex(data.index_id, data.name);
         return;
       }
       status.textContent = "Running retrieval AI…";
@@ -318,16 +430,35 @@
         });
         if (result.index_id && retrievalForm.elements.index_id) retrievalForm.elements.index_id.value = result.index_id;
         if (result.indexes?.length) {
+          renderEmbeddingStatus(result.indexes);
           out.append(node("h3", "Indexes"), tableFromRows(
             ["ID", "Name", "Model", "Chunks"],
             result.indexes.map((item) => [item.id, item.name, item.model, item.chunks]),
           ));
         }
         if (result.hits?.length) {
-          out.append(node("h3", `Hits (${result.mode || "hybrid"})`));
+          out.append(node("h3", `Hybrid playground · re-rank (${result.mode || "hybrid"})`));
+          const playground = node("div", undefined, "hybrid-playground");
+          for (const hit of result.hits) {
+            const card = node("article", undefined, "ops-card");
+            card.append(
+              node("h4", `${hit.kind || "chunk"} · ${hit.source || "unknown"}`),
+              node("p", `Re-rank ${Number(hit.score || 0).toFixed(3)} · vector ${Number(hit.vector_score || 0).toFixed(3)} · keyword ${Number(hit.keyword_score || 0).toFixed(3)}`, "scale-note"),
+              node("p", hit.content || ""),
+            );
+            playground.append(card);
+          }
+          out.append(playground);
           out.append(tableFromRows(
-            ["Source", "Kind", "Score", "Content"],
-            result.hits.map((hit) => [hit.source, hit.kind, Number(hit.score || 0).toFixed(3), hit.content]),
+            ["Source", "Kind", "Re-rank", "Vector", "Keyword", "Content"],
+            result.hits.map((hit) => [
+              hit.source,
+              hit.kind,
+              Number(hit.score || 0).toFixed(3),
+              Number(hit.vector_score || 0).toFixed(3),
+              Number(hit.keyword_score || 0).toFixed(3),
+              hit.content,
+            ]),
           ));
         }
         if (result.compressed_context) out.append(node("h3", "Compressed RAG context"), node("pre", result.compressed_context));
@@ -339,12 +470,136 @@
             (result.edges || []).slice(0, 40).map((edge) => [edge.source, edge.target, edge.label || ""]),
           ));
         }
-        if (result.chunks) status.textContent = `Indexed ${result.chunks} chunks (${result.mode || "ok"}).`;
-        else status.textContent = "Retrieval complete.";
+        if (window.AnalyzerUI?.groundingPanel && result.hits?.length) {
+          out.append(window.AnalyzerUI.groundingPanel(node, {
+            title: "What grounded this retrieval?",
+            hits: result.hits,
+            open: true,
+          }));
+        }
+        if (result.chunks) {
+          status.textContent = `Indexed ${result.chunks} chunks (${result.mode || "ok"}).`;
+          await refreshEmbeddingStatus();
+        } else status.textContent = "Retrieval complete.";
       } catch (error) {
         status.textContent = error.message;
       }
     });
+  }
+
+  function opsDecisionCard({ kind, title, gain, detail, payload }) {
+    const card = node("article", undefined, "ops-card");
+    card.append(node("p", kind, "direction-kicker"), node("h4", title));
+    if (gain) card.append(node("p", gain, "estimated-gain"));
+    if (detail) card.append(node("p", detail));
+    const actions = node("div", undefined, "report-actions");
+    const approve = node("button", "Approve");
+    const ignore = node("button", "Ignore");
+    approve.type = "button";
+    approve.className = "workspace-connections";
+    ignore.type = "button";
+    approve.addEventListener("click", async () => {
+      const ok = window.AnalyzerUI?.confirmWrite
+        ? await window.AnalyzerUI.confirmWrite({
+          title: "Confirm write / DDL",
+          detail: `Approve ${kind}: ${title}. This queues a human-confirmed rehearsal path — nothing is applied until Change center confirms.`,
+          payload,
+          confirmLabel: "Approve",
+        })
+        : window.confirm(`Approve ${title}?`);
+      if (!ok) {
+        get("autonomous-ops-status").textContent = "Approval cancelled.";
+        return;
+      }
+      card.classList.add("ops-card-approved");
+      approve.disabled = true;
+      ignore.disabled = true;
+      get("autonomous-ops-status").textContent = `Approved ${kind}: ${title}. Rehearse in Change center before production DDL.`;
+    });
+    ignore.addEventListener("click", () => {
+      card.classList.add("ops-card-ignored");
+      approve.disabled = true;
+      ignore.disabled = true;
+      get("autonomous-ops-status").textContent = `Ignored ${kind}: ${title}.`;
+    });
+    actions.append(approve, ignore);
+    card.append(actions);
+    return card;
+  }
+
+  function fingerprintChart(workload) {
+    const wrap = node("div", undefined, "fingerprint-chart workspace-card");
+    wrap.append(node("h3", `Workload fingerprint · ${workload.label || "mixed"}`));
+    const chart = node("div", undefined, "fingerprint-bars");
+    const series = [
+      ["Read", workload.read_heavy],
+      ["Write", workload.write_heavy],
+      ["Join", workload.join_heavy],
+      ["Scan", workload.scan_heavy],
+    ];
+    for (const [label, value] of series) {
+      const row = node("div", undefined, "fingerprint-row");
+      const bar = node("div", undefined, "fingerprint-bar");
+      const fill = node("span");
+      fill.style.width = `${Math.max(4, Math.round(Number(value || 0) * 100))}%`;
+      bar.append(fill);
+      row.append(node("strong", label), bar, node("span", `${Math.round(Number(value || 0) * 100)}%`));
+      chart.append(row);
+    }
+    wrap.append(chart);
+    if (workload.hot_tables?.length) wrap.append(node("p", "Hot tables: " + workload.hot_tables.join(", "), "scale-note"));
+    if (workload.templates?.length) wrap.append(node("p", "Templates: " + workload.templates.join(", "), "scale-note"));
+    return wrap;
+  }
+
+  function anomalyTimeline(anomalies, agents, repairs) {
+    const wrap = node("div", undefined, "anomaly-timeline");
+    wrap.append(node("h3", "Anomaly timeline · RCA + dry-run playbook"));
+    for (const item of anomalies) {
+      const entry = node("article", undefined, "timeline-entry");
+      entry.append(
+        node("p", `${item.severity || "info"} · ${item.kind}`, "direction-kicker"),
+        node("h4", item.detail || item.kind),
+        node("p", item.metric ? `${item.metric}: observed ${item.observed ?? "—"} vs baseline ${item.baseline ?? "—"}` : "", "scale-note"),
+      );
+      const rca = node("ol", undefined, "rca-steps");
+      const steps = (item.agents?.length ? item.agents : agents || []).slice(0, 4);
+      for (const agent of steps) {
+        rca.append(node("li", `${agent.role}: ${agent.finding} (${Number(agent.confidence || 0).toFixed(2)})`));
+      }
+      if (!steps.length) rca.append(node("li", "No multi-agent findings yet — run diagnose."));
+      entry.append(node("h5", "RCA steps"), rca);
+      const playbooks = (item.repairs?.length ? item.repairs : repairs || []).filter((repair) =>
+        !item.kind || repair.playbook_id || true,
+      ).slice(0, 2);
+      for (const repair of playbooks) {
+        const book = node("div", undefined, "dry-run-playbook");
+        book.append(
+          node("h5", `Dry-run playbook · ${repair.playbook_id || repair.title}`),
+          node("p", repair.steps || ""),
+          node("p", `Risk: ${repair.risk || "n/a"} · Approval: ${repair.approval || "human-confirm"} · Rollback: ${repair.rollback || "n/a"}`, "scale-note"),
+        );
+        const dryRun = node("button", "Dry-run in Change center");
+        dryRun.type = "button";
+        dryRun.addEventListener("click", async () => {
+          const ok = window.AnalyzerUI?.confirmWrite
+            ? await window.AnalyzerUI.confirmWrite({
+              title: "Confirm dry-run playbook",
+              detail: repair.title,
+              payload: repair,
+              confirmLabel: "Queue dry-run",
+            })
+            : window.confirm(repair.title);
+          if (!ok) return;
+          get("autonomous-ops-status").textContent = `Dry-run queued for ${repair.title}. Open Change center to rehearse.`;
+          document.querySelector('[data-workspace-target="tab-operations"]')?.click();
+        });
+        book.append(dryRun);
+        entry.append(book);
+      }
+      wrap.append(entry);
+    }
+    return wrap;
   }
 
   const autonomousForm = document.getElementById("autonomous-ops-form");
@@ -369,33 +624,34 @@
           ...reportSource,
         });
         if (result.summary) out.append(node("p", result.summary));
-        if (result.workload) {
-          out.append(node("h3", "Workload fingerprint"));
-          out.append(tableFromRows(
-            ["Label", "Read", "Write", "Join", "Scan", "Hot tables"],
-            [[
-              result.workload.label,
-              Number(result.workload.read_heavy || 0).toFixed(2),
-              Number(result.workload.write_heavy || 0).toFixed(2),
-              Number(result.workload.join_heavy || 0).toFixed(2),
-              Number(result.workload.scan_heavy || 0).toFixed(2),
-              (result.workload.hot_tables || []).join(", "),
-            ]],
-          ));
-        }
+        if (result.workload) out.append(fingerprintChart(result.workload));
         if (result.knobs?.length) {
-          out.append(node("h3", "Knob tuning"));
-          out.append(tableFromRows(
-            ["Knob", "Current", "Suggested", "Confidence", "Rationale"],
-            result.knobs.map((item) => [item.name, item.current || "", item.suggested, Number(item.confidence || 0).toFixed(2), item.rationale]),
-          ));
+          out.append(node("h3", "Knob recommendations"));
+          const grid = node("div", undefined, "ops-card-grid");
+          for (const item of result.knobs) {
+            grid.append(opsDecisionCard({
+              kind: "Knob",
+              title: `${item.name}: ${item.current || "?"} → ${item.suggested}`,
+              gain: item.estimated_gain || `Confidence ${Number(item.confidence || 0).toFixed(2)}`,
+              detail: item.rationale,
+              payload: item,
+            }));
+          }
+          out.append(grid);
         }
         if (result.indexes?.length) {
-          out.append(node("h3", "Index advisor"));
-          out.append(tableFromRows(
-            ["Action", "Table", "Columns", "Priority", "Reason"],
-            result.indexes.map((item) => [item.action, item.table, (item.columns || []).join(", "), item.priority, item.reason]),
-          ));
+          out.append(node("h3", "Index recommendations"));
+          const grid = node("div", undefined, "ops-card-grid");
+          for (const item of result.indexes) {
+            grid.append(opsDecisionCard({
+              kind: `Index · ${item.action}`,
+              title: `${item.table} (${(item.columns || []).join(", ")})`,
+              gain: item.estimated_gain || item.priority,
+              detail: item.reason,
+              payload: item,
+            }));
+          }
+          out.append(grid);
         }
         if (result.views?.length) {
           out.append(node("h3", "Materialized view advisor"));
@@ -419,32 +675,32 @@
           ));
         }
         if (result.anomalies?.length) {
-          out.append(node("h3", "Anomalies"));
-          out.append(tableFromRows(
-            ["Kind", "Severity", "Metric", "Observed", "Baseline", "Detail"],
-            result.anomalies.map((item) => [item.kind, item.severity, item.metric || "", item.observed ?? "", item.baseline ?? "", item.detail]),
-          ));
-        }
-        if (result.agents?.length) {
-          out.append(node("h3", "Multi-agent diagnosis"));
-          out.append(tableFromRows(
-            ["Role", "Finding", "Confidence", "Evidence"],
-            result.agents.map((item) => [item.role, item.finding, Number(item.confidence || 0).toFixed(2), (item.evidence || []).join("; ")]),
-          ));
-        }
-        if (result.repairs?.length) {
-          out.append(node("h3", "Repair suggestions"));
-          out.append(tableFromRows(
-            ["Title", "Priority", "Approval", "Risk", "Steps", "Rollback"],
-            result.repairs.map((item) => [item.title, item.priority, item.approval, item.risk, item.steps, item.rollback]),
-          ));
+          out.append(anomalyTimeline(result.anomalies, result.agents, result.repairs));
+        } else {
+          if (result.agents?.length) {
+            out.append(node("h3", "Multi-agent diagnosis"));
+            out.append(tableFromRows(
+              ["Role", "Finding", "Confidence", "Evidence"],
+              result.agents.map((item) => [item.role, item.finding, Number(item.confidence || 0).toFixed(2), (item.evidence || []).join("; ")]),
+            ));
+          }
+          if (result.repairs?.length) {
+            out.append(anomalyTimeline([{ kind: "repair", severity: "info", detail: "Repair suggestions", repairs: result.repairs }], result.agents, result.repairs));
+          }
         }
         if (result.physical_design?.length) {
           out.append(node("h3", "Continuous physical design"));
-          out.append(tableFromRows(
-            ["Kind", "Target", "Priority", "Benefit", "Cost", "Approval"],
-            result.physical_design.map((item) => [item.kind, item.target, item.priority, item.benefit, item.cost, item.approval]),
-          ));
+          const grid = node("div", undefined, "ops-card-grid");
+          for (const item of result.physical_design) {
+            grid.append(opsDecisionCard({
+              kind: item.kind,
+              title: item.target,
+              gain: item.benefit,
+              detail: `${item.detail} Cost: ${item.cost}`,
+              payload: item,
+            }));
+          }
+          out.append(grid);
         }
         if (result.history?.length) {
           out.append(node("h3", "History"));
@@ -457,7 +713,7 @@
           window.AnalyzerUI.attachTrust(node, out, {
             lines: [
               "Autonomous ops uses the inspected catalog and workload fingerprint heuristics; suggestions are advisory.",
-              "Repair playbooks require human confirmation before change-center rehearsal or production apply.",
+              "Approve opens a confirm modal before write/DDL rehearsal; Ignore dismisses the card.",
             ],
             open: true,
           });

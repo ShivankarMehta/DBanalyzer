@@ -92,9 +92,44 @@ func (s *appState) runRetrievalAI(ctx context.Context, input retrievalAIRequest)
 		return s.schemaGraphRetrieve(ctx, input)
 	case "seed-schema":
 		return s.seedSchemaEmbeddings(ctx, input)
+	case "reindex":
+		return s.reindexManagedEmbeddings(ctx, input)
 	default:
-		return retrievalAIResult{}, errors.New("choose search, index, list, graph, or seed-schema")
+		return retrievalAIResult{}, errors.New("choose search, index, list, graph, seed-schema, or reindex")
 	}
+}
+
+func (s *appState) reindexManagedEmbeddings(ctx context.Context, input retrievalAIRequest) (retrievalAIResult, error) {
+	workspace := currentWorkspace(ctx).id
+	indexID := strings.TrimSpace(input.IndexID)
+	name := strings.TrimSpace(input.Name)
+	if indexID != "" {
+		var existingName string
+		err := s.db.QueryRowContext(ctx, `SELECT name FROM managed_embedding_indexes WHERE id=? AND workspace=?`, indexID, workspace).Scan(&existingName)
+		if err != nil {
+			return retrievalAIResult{}, errors.New("embedding index not found for reindex")
+		}
+		if name == "" {
+			name = existingName
+		}
+		if _, err := s.db.ExecContext(ctx, `DELETE FROM managed_embedding_chunks WHERE index_id=?`, indexID); err != nil {
+			return retrievalAIResult{}, errors.New("could not clear embedding chunks for reindex")
+		}
+		if _, err := s.db.ExecContext(ctx, `DELETE FROM managed_embedding_indexes WHERE id=? AND workspace=?`, indexID, workspace); err != nil {
+			return retrievalAIResult{}, errors.New("could not remove embedding index for reindex")
+		}
+	}
+	if input.Snapshot == "" {
+		return retrievalAIResult{}, errors.New("inspect a source before reindexing schema embeddings")
+	}
+	result, err := s.seedSchemaEmbeddings(ctx, retrievalAIRequest{
+		Snapshot: input.Snapshot, Name: name, Model: input.Model,
+	})
+	if err != nil {
+		return result, err
+	}
+	result.Mode = "reindex"
+	return result, nil
 }
 
 func (s *appState) listManagedEmbeddingIndexes(ctx context.Context) (retrievalAIResult, error) {

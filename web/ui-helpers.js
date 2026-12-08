@@ -81,5 +81,118 @@
     return panel;
   }
 
-  global.AnalyzerUI = { connectorMaturity, maturityBadge, trustPanel, trustLinesFromPayload, attachTrust };
+  function groundingPanel(nodeFn, {
+    title = "What grounded this answer?",
+    schemaLinks = [],
+    glossary = [],
+    sql,
+    evidence,
+    used = [],
+    hits = [],
+    open = true,
+  } = {}) {
+    const details = nodeFn("details", undefined, "ai-trust grounding-panel");
+    details.open = open;
+    details.append(nodeFn("summary", title));
+    if (used?.length) details.append(nodeFn("p", "Schema consulted: " + used.join(", "), "ai-trust-line"));
+    if (schemaLinks?.length) {
+      details.append(nodeFn("p", "Schema links:", "ai-trust-line"));
+      const list = nodeFn("ul", undefined, "grounding-list");
+      for (const hit of schemaLinks.slice(0, 8)) {
+        list.append(nodeFn("li", `${hit.table || hit.label || "object"}${(hit.columns || []).length ? " · " + hit.columns.join(", ") : ""}${hit.score != null ? " · score " + hit.score : ""}`));
+      }
+      details.append(list);
+    }
+    if (glossary?.length) {
+      details.append(nodeFn("p", "Glossary / business rules:", "ai-trust-line"));
+      const list = nodeFn("ul", undefined, "grounding-list");
+      for (const term of glossary.slice(0, 6)) {
+        list.append(nodeFn("li", `${term.label}${term.kind ? " (" + term.kind + ")" : ""}: ${term.definition || ""}`));
+      }
+      details.append(list);
+    }
+    if (hits?.length) {
+      details.append(nodeFn("p", "Retrieval hits:", "ai-trust-line"));
+      const list = nodeFn("ul", undefined, "grounding-list");
+      for (const hit of hits.slice(0, 6)) {
+        list.append(nodeFn("li", `${hit.kind || "chunk"}:${hit.source || "?"} · re-rank ${Number(hit.score || 0).toFixed(3)}`));
+      }
+      details.append(list);
+    }
+    if (sql) details.append(nodeFn("pre", sql));
+    if (evidence?.rows?.length) {
+      details.append(nodeFn("p", `${evidence.rows.length} evidence row(s) previewed${evidence.limited ? " (partial)" : ""}.`, "ai-trust-line"));
+    }
+    if (!used?.length && !schemaLinks?.length && !glossary?.length && !hits?.length && !sql && !evidence?.rows?.length) {
+      details.append(nodeFn("p", "No grounding artifacts were attached to this reply.", "ai-trust-line"));
+    }
+    return details;
+  }
+
+  function policyBadges(nodeFn, pack = {}) {
+    const row = nodeFn("div", undefined, "policy-badge-row");
+    const badges = [];
+    badges.push({ label: "Sensitive columns omitted", tone: "safe" });
+    if ((pack.glossary || []).length) badges.push({ label: `${pack.glossary.length} glossary/rules`, tone: "info" });
+    if ((pack.objects || []).length) {
+      const approved = pack.objects.filter((item) => item.approved).length;
+      badges.push({ label: `${approved}/${pack.objects.length} objects approved`, tone: approved === pack.objects.length ? "safe" : "warn" });
+    }
+    if ((pack.policy_notes || []).length) {
+      for (const note of pack.policy_notes.slice(0, 4)) badges.push({ label: note, tone: "warn" });
+    } else {
+      badges.push({ label: "Local policy: inspect-boundary only", tone: "info" });
+    }
+    for (const badge of badges) {
+      row.append(nodeFn("span", badge.label, `policy-badge policy-${badge.tone}`));
+    }
+    return row;
+  }
+
+  function confirmWrite(options = {}) {
+    const dialog = document.getElementById("write-confirm-dialog");
+    const title = document.getElementById("write-confirm-title");
+    const detail = document.getElementById("write-confirm-detail");
+    const payload = document.getElementById("write-confirm-payload");
+    const ok = document.getElementById("write-confirm-ok");
+    const cancel = document.getElementById("write-confirm-cancel");
+    if (!dialog || typeof dialog.showModal !== "function") {
+      return Promise.resolve(window.confirm(options.detail || options.title || "Confirm this write/DDL action?"));
+    }
+    if (title) title.textContent = options.title || "Confirm write / DDL";
+    if (detail) detail.textContent = options.detail || "This action can change database state. Review before continuing.";
+    if (payload) {
+      if (options.payload) {
+        payload.hidden = false;
+        payload.textContent = typeof options.payload === "string" ? options.payload : JSON.stringify(options.payload, null, 2);
+      } else {
+        payload.hidden = true;
+        payload.textContent = "";
+      }
+    }
+    if (ok) ok.textContent = options.confirmLabel || "Confirm";
+    return new Promise((resolve) => {
+      let settled = false;
+      const finish = (value) => {
+        if (settled) return;
+        settled = true;
+        ok?.removeEventListener("click", onOk);
+        cancel?.removeEventListener("click", onCancel);
+        dialog.removeEventListener("cancel", onCancel);
+        if (dialog.open) dialog.close();
+        resolve(value);
+      };
+      const onOk = () => finish(true);
+      const onCancel = () => finish(false);
+      ok?.addEventListener("click", onOk);
+      cancel?.addEventListener("click", onCancel);
+      dialog.addEventListener("cancel", onCancel);
+      dialog.showModal();
+    });
+  }
+
+  global.AnalyzerUI = {
+    connectorMaturity, maturityBadge, trustPanel, trustLinesFromPayload, attachTrust,
+    groundingPanel, policyBadges, confirmWrite,
+  };
 })(window);

@@ -108,7 +108,15 @@ function renderWorkspace() {
   populateOptions(dashboards.saved, options("dashboard"), "New dashboard");
   populateOptions(dashboards.reports, options("report"));
   for (const option of dashboards.reports.options) option.selected = selected.includes(option.value);
-  populateOptions(get("glossary-form").elements.saved, options("term"), "New term");
+  populateOptions(
+    get("glossary-form").elements.saved,
+    [
+      ...options("term"),
+      ...workspaceItems.filter((item) => item.kind === "rule")
+        .map((item) => ({ value: item.id, label: `${item.label} (rule)` })),
+    ],
+    "New glossary / rule",
+  );
   renderBusinessOptions(options("metric"));
   renderQualityOptions(options("quality"));
 }
@@ -356,6 +364,7 @@ glossaryForm.elements.saved.addEventListener("change", () => {
   const item = workspaceItem(glossaryForm.elements.saved.value);
   glossaryForm.elements.label.value = item?.label ?? "";
   glossaryForm.elements.definition.value = item?.definition ?? "";
+  if (glossaryForm.elements.item_kind) glossaryForm.elements.item_kind.value = item?.kind === "rule" ? "rule" : "term";
   if (glossaryForm.elements.owner) glossaryForm.elements.owner.value = item?.owner ?? "";
   if (glossaryForm.elements.approval) glossaryForm.elements.approval.value = item?.approval ?? "draft";
   get("glossary-status").textContent = item?.used_by
@@ -366,8 +375,9 @@ glossaryForm.elements.saved.addEventListener("change", () => {
 glossaryForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   try {
+    const kind = glossaryForm.elements.item_kind?.value === "rule" ? "rule" : "term";
     const item = await updateWorkspace({
-      id: glossaryForm.elements.saved.value, kind: "term", label: glossaryForm.elements.label.value,
+      id: glossaryForm.elements.saved.value, kind, label: glossaryForm.elements.label.value,
       definition: glossaryForm.elements.definition.value,
       owner: glossaryForm.elements.owner?.value || "",
       approval: glossaryForm.elements.approval?.value || "draft",
@@ -375,8 +385,8 @@ glossaryForm.addEventListener("submit", async (event) => {
     if (!item) return;
     glossaryForm.elements.saved.value = item.id;
     get("glossary-status").textContent = item.approval === "approved"
-      ? "Approved definition saved."
-      : `Definition saved (${item.approval || "draft"}).`;
+      ? `Approved ${item.kind === "rule" ? "business rule" : "definition"} saved for NL→SQL RAG.`
+      : `${item.kind === "rule" ? "Business rule" : "Definition"} saved (${item.approval || "draft"}).`;
   } catch (error) { get("glossary-status").textContent = error.message; }
 });
 

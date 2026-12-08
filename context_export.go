@@ -84,7 +84,7 @@ func (s *appState) exportAIContext(ctx context.Context, input contextExportReque
 	if include["glossary"] {
 		items, _ := s.workspaceItems(ctx, input.Snapshot)
 		for _, item := range items {
-			if item.Kind != "term" && item.Kind != "metric" {
+			if item.Kind != "term" && item.Kind != "metric" && item.Kind != "rule" {
 				continue
 			}
 			if item.Approval != "" && item.Approval != "approved" && governedMode() {

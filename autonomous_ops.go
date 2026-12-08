@@ -39,22 +39,24 @@ type autonomousOpsRequest struct {
 }
 
 type knobRecommendation struct {
-	Name       string  `json:"name"`
-	Current    string  `json:"current,omitempty"`
-	Suggested  string  `json:"suggested"`
-	Rationale  string  `json:"rationale"`
-	Confidence float64 `json:"confidence"`
-	Workload   string  `json:"workload,omitempty"`
+	Name          string  `json:"name"`
+	Current       string  `json:"current,omitempty"`
+	Suggested     string  `json:"suggested"`
+	Rationale     string  `json:"rationale"`
+	Confidence    float64 `json:"confidence"`
+	Workload      string  `json:"workload,omitempty"`
+	EstimatedGain string  `json:"estimated_gain,omitempty"`
 }
 
 type indexAdvice struct {
-	Table      string   `json:"table"`
-	Columns    []string `json:"columns"`
-	Action     string   `json:"action"`
-	Reason     string   `json:"reason"`
-	Priority   string   `json:"priority"`
-	Existing   bool     `json:"covers_existing,omitempty"`
-	EstimateKB int      `json:"estimate_kb,omitempty"`
+	Table         string   `json:"table"`
+	Columns       []string `json:"columns"`
+	Action        string   `json:"action"`
+	Reason        string   `json:"reason"`
+	Priority      string   `json:"priority"`
+	Existing      bool     `json:"covers_existing,omitempty"`
+	EstimateKB    int      `json:"estimate_kb,omitempty"`
+	EstimatedGain string   `json:"estimated_gain,omitempty"`
 }
 
 type viewAdvice struct {
@@ -322,6 +324,7 @@ func adviseKnobs(engine string, fp workloadFingerprint) []knobRecommendation {
 		out = append(out, knobRecommendation{
 			Name: name, Current: current, Suggested: suggested, Rationale: rationale,
 			Confidence: conf, Workload: fp.Label,
+			EstimatedGain: fmt.Sprintf("~%.0f%% estimated latency/throughput gain", math.Round(conf*42)),
 		})
 	}
 	switch {
@@ -397,12 +400,14 @@ func adviseIndexes(cat catalog, fp workloadFingerprint, limit int) []indexAdvice
 				Reason: fmt.Sprintf("Foreign key %s → %s is a frequent join key for %s workloads.",
 					col, fmt.Sprint(ref["table"]), fp.Label),
 				Priority: priority, EstimateKB: estimateIndexKB(obj),
+				EstimatedGain: indexEstimatedGain(priority),
 			}
 			if indexedCols[strings.ToLower(col)] {
 				advice.Action = "keep"
 				advice.Existing = true
 				advice.Reason = "Existing index already covers this FK join key."
 				advice.Priority = "low"
+				advice.EstimatedGain = indexEstimatedGain("low")
 			}
 			out = append(out, advice)
 		}
@@ -423,6 +428,7 @@ func adviseIndexes(cat catalog, fp workloadFingerprint, limit int) []indexAdvice
 					Reason:     "Selective filter/group column without a supporting index under the current fingerprint.",
 					Priority:   priority,
 					EstimateKB: estimateIndexKB(obj),
+					EstimatedGain: indexEstimatedGain(priority),
 				})
 			}
 		}
@@ -442,6 +448,7 @@ func adviseIndexes(cat catalog, fp workloadFingerprint, limit int) []indexAdvice
 					Table: obj.Name, Columns: cols, Action: "create",
 					Reason:   "Hot table has no declared indexes; covering the leading access columns reduces scan cost.",
 					Priority: "high", EstimateKB: estimateIndexKB(obj) * 2,
+					EstimatedGain: indexEstimatedGain("high"),
 				})
 			}
 		}
@@ -916,6 +923,17 @@ func estimateIndexKB(obj object) int {
 		rows = *obj.SampleCount
 	}
 	return maxInt(16, rows/10+len(obj.Fields)*4)
+}
+
+func indexEstimatedGain(priority string) string {
+	switch strings.ToLower(priority) {
+	case "high":
+		return "~25–40% estimated scan/join latency gain"
+	case "medium":
+		return "~10–20% estimated filter latency gain"
+	default:
+		return "~0–5% estimated gain (keep / low priority)"
+	}
 }
 
 func firstTable(cat catalog) string {

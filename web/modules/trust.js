@@ -26,3 +26,15 @@ export function attachTrustPanel(nodeFn, target, options = {}) {
   target.append(panel);
   return panel;
 }
+
+export function attachGroundingPanel(nodeFn, target, options = {}) {
+  const api = globalThis.AnalyzerUI;
+  if (!api?.groundingPanel) return null;
+  const panel = api.groundingPanel(nodeFn, options);
+  target.append(panel);
+  return panel;
+}
+
+export function confirmWriteAction(options = {}) {
+  return globalThis.AnalyzerUI?.confirmWrite?.(options) ?? Promise.resolve(false);
+}

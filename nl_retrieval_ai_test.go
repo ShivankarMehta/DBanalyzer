@@ -125,6 +125,97 @@ func TestRetrievalSchemaGraphAndKeywordIndex(t *testing.T) {
 	}
 }
 
+func TestNLAnalyticsSessionMemoryAndAllowList(t *testing.T) {
+	state, err := openAppState(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer state.db.Close()
+	ctx, catalog := testDemoCatalog(t, state)
+	catalog.SourceID = scopedSourceIdentity(ctx, inspection{Engine: "demo"})
+	catalog, err = state.saveCatalog(ctx, catalog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := state.runNLAnalytics(ctx, nlAnalyticsRequest{
+		inspection: inspection{Engine: "demo"},
+		Action:     "ask", Snapshot: catalog.SnapshotID, Question: "Which customers placed the most orders?",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.SessionID == "" || len(first.Turns) == 0 {
+		t.Fatalf("expected session turn: %+v", first)
+	}
+	if first.Evidence != nil && first.Chart == "" {
+		t.Fatalf("expected chart type with evidence: %+v", first)
+	}
+	memory := state.nlSessionDraftMemory(ctx, first.SessionID)
+	if memory == "" || !strings.Contains(memory, "Q:") {
+		t.Fatalf("session memory missing prior Q: %q", memory)
+	}
+	rejected, err := state.runNLAnalytics(ctx, nlAnalyticsRequest{
+		inspection:    inspection{Engine: "demo"},
+		Action:        "link",
+		Snapshot:      catalog.SnapshotID,
+		Question:      "Count orders by status",
+		AllowedTables: []string{"__missing_table__"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rejected.SchemaLinks) != 0 {
+		t.Fatalf("allow-list should filter schema links: %+v", rejected.SchemaLinks)
+	}
+}
+
+func TestNLAnalyticsRetrievalContextSoft(t *testing.T) {
+	state, err := openAppState(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer state.db.Close()
+	ctx, catalog := testDemoCatalog(t, state)
+	catalog.SourceID = scopedSourceIdentity(ctx, inspection{Engine: "demo"})
+	catalog, err = state.saveCatalog(ctx, catalog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = state.runRetrievalAI(ctx, retrievalAIRequest{
+		Action: "seed-schema", Snapshot: catalog.SnapshotID, Name: "nl-seed",
+	})
+	result, err := state.runNLAnalytics(ctx, nlAnalyticsRequest{
+		inspection:    inspection{Engine: "demo"},
+		Action:        "plan",
+		Snapshot:      catalog.SnapshotID,
+		Question:      "Which customers placed the most orders?",
+		AllowedTables: []string{"customers", "orders"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Plan != nil && result.Plan.Table != "customers" && result.Plan.Table != "orders" {
+		t.Fatalf("plan outside allow-list: %+v", result.Plan)
+	}
+	if result.Dialect == "" {
+		t.Fatalf("expected dialect: %+v", result)
+	}
+	if result.Compressed == "" && len(result.Hits) == 0 {
+		// Soft-fail is allowed when no index exists; seed above should usually populate graph context.
+		t.Log("retrieval context empty after seed; graph soft-fail tolerated")
+	}
+}
+
+func TestEnforceAllowedTables(t *testing.T) {
+	plan := &reportPlan{Table: "orders", Chart: "bar", Operation: "count", Group: "status"}
+	if err := enforceAllowedTables(plan, []string{"customers"}, nil); err == nil {
+		t.Fatal("expected allow-list rejection")
+	}
+	if err := enforceAllowedTables(plan, []string{"orders", "customers"}, nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestInvestigationContinueFields(t *testing.T) {
 	state, err := openAppState(t.TempDir())
 	if err != nil {

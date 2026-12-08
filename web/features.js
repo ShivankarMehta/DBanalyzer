@@ -248,64 +248,235 @@
 
   const nlForm = document.getElementById("nl-analytics-form");
   if (nlForm) {
-    nlForm.addEventListener("submit", async (event) => {
-      event.preventDefault();
-      const status = get("nl-analytics-status");
+    let pendingNLLinks = [];
+
+    function updateNLSessionLabel(sessionId) {
+      const label = get("nl-session-label");
+      if (!label) return;
+      label.textContent = sessionId ? `Session: ${sessionId}` : "Session: none yet";
+    }
+
+    function renderNLTurnHistory(turns) {
+      const host = get("nl-turn-history");
+      const list = get("nl-turn-history-list");
+      if (!host || !list) return;
+      list.replaceChildren();
+      if (!turns?.length) {
+        host.hidden = true;
+        return;
+      }
+      host.hidden = false;
+      for (const turn of turns.slice(-8)) {
+        const item = node("li");
+        item.append(node("strong", turn.question || "(empty)"));
+        if (turn.answer) item.append(node("p", String(turn.answer).slice(0, 240)));
+        if (turn.sql) item.append(node("pre", String(turn.sql).slice(0, 320)));
+        if (turn.chart) item.append(node("p", `Chart: ${turn.chart}`, "scale-note"));
+        list.append(item);
+      }
+    }
+
+    function selectedAllowedTables() {
+      return [...document.querySelectorAll("#nl-link-confirm-list input[type=checkbox]:checked")]
+        .map((input) => input.value)
+        .filter(Boolean);
+    }
+
+    function showNLLinkConfirm(links) {
+      const host = get("nl-link-confirm");
+      const list = get("nl-link-confirm-list");
+      if (!host || !list) return;
+      pendingNLLinks = links || [];
+      list.replaceChildren();
+      if (!pendingNLLinks.length) {
+        host.hidden = true;
+        return;
+      }
+      host.hidden = false;
+      for (const hit of pendingNLLinks) {
+        const row = node("label", undefined, "check");
+        const box = document.createElement("input");
+        box.type = "checkbox";
+        box.value = hit.table;
+        box.checked = true;
+        row.append(box, document.createTextNode(` ${hit.table} · score ${hit.score ?? 0}${(hit.columns || []).length ? " · " + hit.columns.join(", ") : ""}`));
+        list.append(row);
+      }
+    }
+
+    function renderNLChart(evidence, chartType) {
+      if (!evidence?.rows?.length) return null;
+      const kind = evidence.chart || chartType || "table";
+      if (!kind || kind === "table") return null;
+      const preview = {
+        ...evidence,
+        chart: kind,
+        label: evidence.headers?.[1] || evidence.title || "NL chart",
+        chart_rows: evidence.chart_rows ?? Math.min(evidence.rows.length, 20),
+        total_categories: evidence.categories?.length || evidence.rows.length,
+      };
+      if (typeof demoChartFigure === "function") return demoChartFigure(preview);
+      if (typeof drawReportChart === "function") {
+        const figure = node("figure", undefined, "report-example-chart");
+        const canvas = node("canvas");
+        const legend = node("div", undefined, "report-legend");
+        figure.append(node("figcaption", preview.label), canvas, legend);
+        drawReportChart(preview, canvas, legend);
+        return figure;
+      }
+      if (typeof renderDashboardChart === "function") {
+        const host = node("div");
+        renderDashboardChart(preview, host, preview.label);
+        return host;
+      }
+      return null;
+    }
+
+    function renderNLResults(result) {
       const out = get("nl-analytics-results");
+      out.replaceChildren();
+      if (result.session_id && nlForm.elements.session_id) {
+        nlForm.elements.session_id.value = result.session_id;
+        updateNLSessionLabel(result.session_id);
+      }
+      renderNLTurnHistory(result.turns);
+      out.append(node("h3", "Schema links"));
+      out.append(tableFromRows(
+        ["Table", "Columns", "FKs", "Score"],
+        (result.schema_links || []).map((hit) => [hit.table, (hit.columns || []).join(", "), (hit.foreign_keys || []).join(", "), hit.score]),
+      ));
+      if (result.plan) {
+        out.append(node("h3", "Plan"), node("pre", JSON.stringify(result.plan, null, 2)));
+      }
+      if (result.sql) out.append(node("h3", `SQL (${result.dialect || "auto"})`), node("pre", result.sql));
+      if (result.corrections?.length) {
+        out.append(node("h3", "Self-correction loop"));
+        out.append(tableFromRows(
+          ["Attempt", "Status", "Detail"],
+          result.corrections.map((item) => [item.attempt, item.status, item.detail || ""]),
+        ));
+      }
+      const chart = renderNLChart(result.evidence, result.chart);
+      if (chart) {
+        out.append(node("h3", `Chart (${result.evidence?.chart || result.chart})`));
+        out.append(chart);
+      } else if (result.chart) {
+        out.append(node("p", `Chart type: ${result.chart}`, "scale-note"));
+      }
+      if (result.evidence?.rows) {
+        out.append(node("h3", "Evidence"), tableFromRows(result.evidence.headers || ["col"], result.evidence.rows.slice(0, 10)));
+      }
+      if (result.answer) out.append(node("h3", "Answer"), node("p", result.answer));
+      if (result.compressed_context) {
+        out.append(node("h3", "Retrieval context"), node("pre", result.compressed_context));
+      }
+      if (window.AnalyzerUI?.groundingPanel) {
+        out.append(window.AnalyzerUI.groundingPanel(node, {
+          schemaLinks: result.schema_links,
+          glossary: result.glossary,
+          hits: result.hits,
+          sql: result.sql,
+          evidence: result.evidence,
+          used: (result.used_objects || result.schema_links || []).map((hit) => hit.table || hit).filter(Boolean),
+          open: true,
+        }));
+      } else if (window.AnalyzerUI?.attachTrust) {
+        window.AnalyzerUI.attachTrust(node, out, {
+          lines: ["NL analytics used schema linking, Retrieval AI context when available, and a validated report path.", "Confirmed allow-lists reject off-link tables before execute."],
+          open: true,
+        });
+      }
+    }
+
+    async function callNLAnalytics(action, extra = {}) {
+      const status = get("nl-analytics-status");
       const data = Object.fromEntries(new FormData(nlForm));
       if (!schema?.snapshot_id) {
         status.textContent = "Inspect a source first.";
-        return;
+        return null;
       }
-      status.textContent = "Running NL analytics…";
-      out.replaceChildren();
+      const payload = {
+        action,
+        snapshot_id: schema.snapshot_id,
+        question: data.question,
+        dialect: data.dialect || undefined,
+        session_id: data.session_id || undefined,
+        ...reportSource,
+        ...extra,
+      };
+      status.textContent = action === "link" ? "Linking schema…" : action === "plan" ? "Drafting plan…" : "Running NL analytics…";
+      const result = await post("/nl-analytics", payload);
+      renderNLResults(result);
+      return result;
+    }
+
+    nlForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const status = get("nl-analytics-status");
+      const mode = nlForm.elements.action?.value || "guided";
       try {
-        const result = await post("/nl-analytics", {
-          action: data.action || "ask",
-          snapshot_id: schema.snapshot_id,
-          question: data.question,
-          dialect: data.dialect || undefined,
-          session_id: data.session_id || undefined,
-          ...reportSource,
-        });
-        if (result.session_id && nlForm.elements.session_id) nlForm.elements.session_id.value = result.session_id;
-        out.append(node("h3", "Schema links"));
-        out.append(tableFromRows(
-          ["Table", "Columns", "FKs", "Score"],
-          (result.schema_links || []).map((hit) => [hit.table, (hit.columns || []).join(", "), (hit.foreign_keys || []).join(", "), hit.score]),
-        ));
-        if (result.sql) out.append(node("h3", `SQL (${result.dialect || "auto"})`), node("pre", result.sql));
-        if (result.corrections?.length) {
-          out.append(node("h3", "Self-correction loop"));
-          out.append(tableFromRows(
-            ["Attempt", "Status", "Detail"],
-            result.corrections.map((item) => [item.attempt, item.status, item.detail || ""]),
-          ));
+        if (mode === "guided") {
+          const result = await callNLAnalytics("link");
+          if (!result) return;
+          showNLLinkConfirm(result.schema_links || []);
+          status.textContent = "Select tables to allow, then Confirm & plan or Confirm & run.";
+          return;
         }
-        if (result.evidence?.rows) {
-          out.append(node("h3", "Evidence"), tableFromRows(result.evidence.headers || ["col"], result.evidence.rows.slice(0, 10)));
-        }
-        if (result.answer) out.append(node("h3", "Answer"), node("p", result.answer));
-        if (window.AnalyzerUI?.groundingPanel) {
-          out.append(window.AnalyzerUI.groundingPanel(node, {
-            schemaLinks: result.schema_links,
-            glossary: result.glossary,
-            sql: result.sql,
-            evidence: result.evidence,
-            used: (result.schema_links || []).map((hit) => hit.table).filter(Boolean),
-            open: true,
-          }));
-        } else if (window.AnalyzerUI?.attachTrust) {
-          window.AnalyzerUI.attachTrust(node, out, {
-            lines: ["NL analytics used schema linking, glossary RAG when available, and a validated report path.", "Self-correction rewrites after observe failures or empty results."],
-            open: true,
-          });
-        }
+        get("nl-link-confirm").hidden = true;
+        await callNLAnalytics(mode === "ask" ? "ask" : mode);
         status.textContent = "NL analytics complete.";
       } catch (error) {
         status.textContent = error.message;
       }
     });
+
+    async function confirmGuided(action) {
+      const status = get("nl-analytics-status");
+      const allowed = selectedAllowedTables();
+      if (!allowed.length) {
+        status.textContent = "Select at least one confirmed table.";
+        return;
+      }
+      try {
+        await callNLAnalytics(action, { allowed_tables: allowed });
+        status.textContent = action === "plan" ? "Plan ready. Confirm & run when ready." : "NL analytics complete.";
+      } catch (error) {
+        status.textContent = error.message;
+      }
+    }
+
+    document.getElementById("nl-confirm-plan")?.addEventListener("click", () => confirmGuided("plan"));
+    document.getElementById("nl-confirm-run")?.addEventListener("click", () => confirmGuided("ask"));
+    document.getElementById("nl-analytics-continue")?.addEventListener("click", async () => {
+      const status = get("nl-analytics-status");
+      if (!nlForm.elements.session_id?.value) {
+        status.textContent = "Start a session first, then continue with a follow-up question.";
+        return;
+      }
+      const mode = nlForm.elements.action?.value || "guided";
+      try {
+        if (mode === "guided") {
+          const result = await callNLAnalytics("link");
+          if (!result) return;
+          showNLLinkConfirm(result.schema_links || []);
+          status.textContent = "Continue: confirm tables for this follow-up, then run.";
+          return;
+        }
+        await callNLAnalytics("ask");
+        status.textContent = "Continue turn complete.";
+      } catch (error) {
+        status.textContent = error.message;
+      }
+    });
+    document.getElementById("nl-analytics-new-session")?.addEventListener("click", () => {
+      if (nlForm.elements.session_id) nlForm.elements.session_id.value = "";
+      updateNLSessionLabel("");
+      renderNLTurnHistory([]);
+      get("nl-link-confirm").hidden = true;
+      get("nl-analytics-results")?.replaceChildren();
+      get("nl-analytics-status").textContent = "Started a new session.";
+    });
+    updateNLSessionLabel(nlForm.elements.session_id?.value || "");
   }
 
   function renderEmbeddingStatus(indexes) {

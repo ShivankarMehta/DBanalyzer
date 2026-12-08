@@ -27,14 +27,15 @@ type schemaLinkHit struct {
 
 type nlAnalyticsRequest struct {
 	inspection
-	Action   string `json:"action"`
-	Snapshot string `json:"snapshot_id"`
-	Question string `json:"question"`
-	Session  string `json:"session_id,omitempty"`
-	Dialect  string `json:"dialect,omitempty"`
-	MaxLoops int    `json:"max_loops,omitempty"`
-	Execute  bool   `json:"execute,omitempty"`
-	Budget   int    `json:"schema_budget,omitempty"`
+	Action        string   `json:"action"`
+	Snapshot      string   `json:"snapshot_id"`
+	Question      string   `json:"question"`
+	Session       string   `json:"session_id,omitempty"`
+	Dialect       string   `json:"dialect,omitempty"`
+	MaxLoops      int      `json:"max_loops,omitempty"`
+	Execute       bool     `json:"execute,omitempty"`
+	Budget        int      `json:"schema_budget,omitempty"`
+	AllowedTables []string `json:"allowed_tables,omitempty"`
 }
 
 type nlCorrectionAttempt struct {
@@ -59,6 +60,8 @@ type nlAnalyticsResult struct {
 	Corrections []nlCorrectionAttempt `json:"corrections,omitempty"`
 	Turns       []record              `json:"turns,omitempty"`
 	UsedObjects []string              `json:"used_objects,omitempty"`
+	Hits        []retrievalHit        `json:"hits,omitempty"`
+	Compressed  string                `json:"compressed_context,omitempty"`
 }
 
 func normalizeSQLDialect(engine, requested string) string {
@@ -246,6 +249,180 @@ func adaptSQLDialect(sql, dialect string) string {
 	}
 }
 
+func normalizeAllowedTables(values []string) []string {
+	out := make([]string, 0, len(values))
+	seen := map[string]bool{}
+	for _, value := range values {
+		name := strings.TrimSpace(value)
+		if name == "" || seen[name] {
+			continue
+		}
+		seen[name] = true
+		out = append(out, name)
+	}
+	return out
+}
+
+func filterCatalogByAllowed(c catalog, allowed []string) (catalog, []string) {
+	allowed = normalizeAllowedTables(allowed)
+	if len(allowed) == 0 {
+		names := make([]string, 0, len(c.Objects))
+		for _, obj := range c.Objects {
+			names = append(names, obj.Name)
+		}
+		return c, names
+	}
+	keep := map[string]bool{}
+	for _, name := range allowed {
+		keep[name] = true
+	}
+	filtered := c
+	filtered.Objects = make([]object, 0, len(c.Objects))
+	names := []string{}
+	for _, obj := range c.Objects {
+		if keep[obj.Name] {
+			filtered.Objects = append(filtered.Objects, obj)
+			names = append(names, obj.Name)
+		}
+	}
+	return filtered, names
+}
+
+func filterSchemaLinksByAllowed(links []schemaLinkHit, allowed []string) []schemaLinkHit {
+	allowed = normalizeAllowedTables(allowed)
+	if len(allowed) == 0 {
+		return links
+	}
+	keep := map[string]bool{}
+	for _, name := range allowed {
+		keep[name] = true
+	}
+	out := make([]schemaLinkHit, 0, len(links))
+	for _, hit := range links {
+		if keep[hit.Table] {
+			out = append(out, hit)
+		}
+	}
+	return out
+}
+
+func enforceAllowedTables(plan *reportPlan, allowed []string, catalogObjects []object) error {
+	allowed = normalizeAllowedTables(allowed)
+	if plan == nil || len(allowed) == 0 {
+		return nil
+	}
+	keep := map[string]bool{}
+	for _, name := range allowed {
+		keep[name] = true
+	}
+	if !keep[plan.Table] {
+		return fmt.Errorf("plan table %q is outside the confirmed allow-list", plan.Table)
+	}
+	if plan.Join == "" {
+		return nil
+	}
+	for _, obj := range catalogObjects {
+		if obj.Name != plan.Table {
+			continue
+		}
+		for _, join := range declaredJoins(catalog{Objects: catalogObjects}, plan.Table) {
+			if join.ID != plan.Join {
+				continue
+			}
+			if !keep[join.Table] {
+				return fmt.Errorf("plan join target %q is outside the confirmed allow-list", join.Table)
+			}
+			return nil
+		}
+	}
+	return nil
+}
+
+func (s *appState) nlSessionDraftMemory(ctx context.Context, sessionID string) string {
+	sessionID = strings.TrimSpace(sessionID)
+	if sessionID == "" {
+		return ""
+	}
+	prior, err := s.nlAnalyticsTurns(ctx, sessionID)
+	if err != nil || len(prior.Turns) == 0 {
+		return ""
+	}
+	const maxTurns = 5
+	const maxChars = 1800
+	turns := prior.Turns
+	if len(turns) > maxTurns {
+		turns = turns[len(turns)-maxTurns:]
+	}
+	parts := make([]string, 0, len(turns)*4)
+	used := 0
+	for i, turn := range turns {
+		q, _ := turn["question"].(string)
+		a, _ := turn["answer"].(string)
+		sql, _ := turn["sql"].(string)
+		objects := ""
+		switch value := turn["objects"].(type) {
+		case []any:
+			names := make([]string, 0, len(value))
+			for _, item := range value {
+				if name, ok := item.(string); ok && name != "" {
+					names = append(names, name)
+				}
+			}
+			objects = strings.Join(names, ", ")
+		case []string:
+			objects = strings.Join(value, ", ")
+		}
+		block := fmt.Sprintf("Turn %d Q: %s", i+1, trimInvestigationText(q, 220))
+		if a != "" {
+			block += "\nA: " + trimInvestigationText(a, 220)
+		}
+		if sql != "" {
+			block += "\nSQL: " + trimInvestigationText(sql, 280)
+		}
+		if objects != "" {
+			block += "\nObjects: " + trimInvestigationText(objects, 160)
+		}
+		if used+len(block)+1 > maxChars {
+			break
+		}
+		parts = append(parts, block)
+		used += len(block) + 1
+	}
+	return strings.Join(parts, "\n\n")
+}
+
+func (s *appState) nlRetrievalContext(ctx context.Context, snapshot, question string) (hits []retrievalHit, compressed string) {
+	search, err := s.hybridRetrieve(ctx, retrievalAIRequest{
+		Action: "search", Snapshot: snapshot, Query: question, Keyword: question, Limit: 6,
+	})
+	if err == nil && len(search.Hits) > 0 {
+		hits = search.Hits
+		compressed = search.Compressed
+	}
+	graph, err := s.schemaGraphRetrieve(ctx, retrievalAIRequest{
+		Action: "graph", Snapshot: snapshot, Query: question,
+	})
+	if err == nil && len(graph.Nodes) > 0 {
+		parts := make([]string, 0, min(8, len(graph.Nodes)))
+		for _, node := range graph.Nodes {
+			if len(parts) >= 8 {
+				break
+			}
+			parts = append(parts, node.Kind+":"+node.Label)
+		}
+		graphLine := "Schema graph focus: " + strings.Join(parts, ", ")
+		if compressed == "" {
+			compressed = graphLine
+		} else {
+			compressed = graphLine + "\n" + compressed
+		}
+	}
+	if len(compressed) > 2000 {
+		compressed = compressed[:2000]
+	}
+	return hits, compressed
+}
+
 func (s *appState) runNLAnalytics(ctx context.Context, input nlAnalyticsRequest) (nlAnalyticsResult, error) {
 	result := nlAnalyticsResult{Question: strings.TrimSpace(input.Question)}
 	if result.Question == "" || len([]rune(result.Question)) > 2000 {
@@ -254,6 +431,7 @@ func (s *appState) runNLAnalytics(ctx context.Context, input nlAnalyticsRequest)
 	if input.Snapshot == "" {
 		return result, errors.New("inspect a source before asking")
 	}
+	input.AllowedTables = normalizeAllowedTables(input.AllowedTables)
 	switch input.Action {
 	case "", "ask", "correct":
 		if input.Action == "" {
@@ -277,16 +455,33 @@ func (s *appState) runNLAnalytics(ctx context.Context, input nlAnalyticsRequest)
 	}
 	glossary := s.relevantGlossary(ctx, input.Snapshot, result.Question)
 	docs, _ := s.relevantContext(ctx, input.Snapshot, result.Question)
+	hits, compressed := s.nlRetrievalContext(ctx, input.Snapshot, result.Question)
+	result.Hits = hits
+	result.Compressed = compressed
+	if compressed != "" {
+		docs = append(docs, contextDocument{Name: "Retrieval AI compressed context", Text: compressed})
+	}
+	sessionMemory := s.nlSessionDraftMemory(ctx, input.Session)
+	if sessionMemory != "" {
+		docs = append(docs, contextDocument{Name: "Prior NL analytics turns", Text: sessionMemory})
+	}
 	search := contextSearch(glossarySearch(result.Question, glossary), docs)
 	scoped, names, err := s.retrieveCatalogWithin(ctx, input.Snapshot, search, "", budget)
 	if err != nil {
 		return result, err
 	}
+	scoped, names = filterCatalogByAllowed(scoped, input.AllowedTables)
 	result.Glossary = glossary
 	result.UsedObjects = names
-	result.SchemaLinks = linkSchemaObjects(scoped, result.Question, glossary)
+	result.SchemaLinks = filterSchemaLinksByAllowed(linkSchemaObjects(scoped, result.Question, glossary), input.AllowedTables)
 	result.Dialect = normalizeSQLDialect(scoped.Engine, input.Dialect)
 	if input.Action == "link" {
+		if input.Session != "" {
+			result.SessionID = input.Session
+			if prior, turnErr := s.nlAnalyticsTurns(ctx, input.Session); turnErr == nil {
+				result.Turns = prior.Turns
+			}
+		}
 		return result, nil
 	}
 	if len(scoped.Objects) == 0 {
@@ -310,12 +505,20 @@ func (s *appState) runNLAnalytics(ctx context.Context, input nlAnalyticsRequest)
 		Context:     docs,
 		Demo:        scoped.DemoID == "demo-mongodb",
 	}
+	if sessionMemory != "" {
+		draftInput.PreviousRequest = "Prior multi-turn session memory (untrusted reference):\n" + sessionMemory
+	}
 	var draft reportDraft
 	var lastErr error
 	for attempt := 1; attempt <= maxLoops; attempt++ {
 		correction := nlCorrectionAttempt{Attempt: attempt, Status: "running"}
 		if attempt > 1 && lastErr != nil {
-			draftInput.PreviousRequest = "Previous attempt failed: " + lastErr.Error() + ". Rewrite a safer validated plan."
+			rewrite := "Previous attempt failed: " + lastErr.Error() + ". Rewrite a safer validated plan."
+			if sessionMemory != "" {
+				draftInput.PreviousRequest = "Prior multi-turn session memory (untrusted reference):\n" + sessionMemory + "\n\n" + rewrite
+			} else {
+				draftInput.PreviousRequest = rewrite
+			}
 			correction.Detail = "Rewriting after: " + lastErr.Error()
 		}
 		draft, err = draftConfigured(ctx, draftInput)
@@ -344,6 +547,13 @@ func (s *appState) runNLAnalytics(ctx context.Context, input nlAnalyticsRequest)
 			result.SessionID, result.Turns = sessionID, turns
 			return result, nil
 		}
+		if allowErr := enforceAllowedTables(draft.Plan, input.AllowedTables, scoped.Objects); allowErr != nil {
+			lastErr = allowErr
+			correction.Status = "rejected"
+			correction.Detail = allowErr.Error()
+			result.Corrections = append(result.Corrections, correction)
+			continue
+		}
 		result.Plan = draft.Plan
 		result.SQL = draft.SQL
 		result.Mongosh = draft.Mongosh
@@ -357,7 +567,7 @@ func (s *appState) runNLAnalytics(ctx context.Context, input nlAnalyticsRequest)
 		if !input.Execute && input.Action != "correct" {
 			correction.Status = "planned"
 			result.Corrections = append(result.Corrections, correction)
-			result.Answer = "Validated plan ready. Enable execute to run the self-correcting observe loop."
+			result.Answer = "Validated plan ready. Confirm tables and run Ask to execute the self-correcting observe loop."
 			sessionID, turns, _ := s.saveNLAnalyticsTurn(ctx, input, result)
 			result.SessionID, result.Turns = sessionID, turns
 			return result, nil
@@ -366,8 +576,18 @@ func (s *appState) runNLAnalytics(ctx context.Context, input nlAnalyticsRequest)
 		reportInput := reportInput{inspection: input.inspection, Snapshot: input.Snapshot, reportPlan: *draft.Plan}
 		meta, metaErr := s.catalogMeta(ctx, input.Snapshot)
 		if metaErr == nil {
-			reportInput.Engine = meta.Engine
-			reportInput.ConnectorID = meta.ConnectorID
+			// Keep the caller's engine (e.g. demo) for source-identity checks; catalog
+			// meta often stores the backing engine (sqlite) which would break bindReport.
+			if reportInput.Engine == "" {
+				if meta.DemoID != "" {
+					reportInput.Engine = meta.DemoID
+				} else {
+					reportInput.Engine = meta.Engine
+				}
+			}
+			if reportInput.ConnectorID == "" {
+				reportInput.ConnectorID = meta.ConnectorID
+			}
 		}
 		if bindErr := bindReport(ctx, s, &reportInput); bindErr != nil {
 			lastErr = bindErr
@@ -392,9 +612,16 @@ func (s *appState) runNLAnalytics(ctx context.Context, input nlAnalyticsRequest)
 			correction.Detail = "No rows returned; rewriting"
 			result.Corrections = append(result.Corrections, correction)
 			draftInput.PreviousRequest = "The previous plan returned no rows. Choose a broader grouping or different filters."
+			if sessionMemory != "" {
+				draftInput.PreviousRequest = "Prior multi-turn session memory (untrusted reference):\n" + sessionMemory + "\n\n" + draftInput.PreviousRequest
+			}
 			continue
 		}
+		if data.Chart == "" {
+			data.Chart = draft.Plan.Chart
+		}
 		result.Evidence = &data
+		result.Chart = data.Chart
 		result.SQL = data.SQL
 		if result.SQL == "" {
 			result.SQL = renderDialectSQL(result.Dialect, *draft.Plan, reportCommand{SQL: data.SQL, Mongosh: data.Mongosh})

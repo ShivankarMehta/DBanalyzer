@@ -1377,7 +1377,7 @@
       </section>
       <section id="panel-nl-analytics" data-tool="ai" role="tabpanel" aria-labelledby="tab-nl-analytics" hidden>
         <h2>Natural language analytics</h2>
-        <p class="section-guide">Schema-linked NL→SQL with glossary RAG, dialect rendering, and self-correcting execute → observe → rewrite loops.</p>
+        <p class="section-guide">Default flow: link tables → confirm allow-list → plan → run. Session memory conditions follow-up drafts; charts render from evidence.</p>
         <form id="nl-analytics-form" class="workspace-card">
           <label>Question <textarea name="question" maxlength="2000" required placeholder="Which customers placed the most orders?"></textarea></label>
           <label>Dialect
@@ -1392,16 +1392,35 @@
               <option value="mongodb">MongoDB</option>
             </select>
           </label>
-          <label>Action
-            <select name="action">
-              <option value="ask">Ask (execute + self-correct)</option>
+          <label>Mode
+            <select name="action" id="nl-analytics-action">
+              <option value="guided">Guided link → confirm → run</option>
+              <option value="ask">Advanced: one-click Ask</option>
               <option value="plan">Plan only</option>
               <option value="link">Schema link only</option>
             </select>
           </label>
           <input type="hidden" name="session_id" value="">
-          <button type="submit">Run NL analytics</button>
+          <p id="nl-session-label" class="scale-note">Session: none yet</p>
+          <div class="report-actions">
+            <button type="submit" id="nl-analytics-run">Run</button>
+            <button type="button" id="nl-analytics-continue">Continue session</button>
+            <button type="button" id="nl-analytics-new-session">New session</button>
+          </div>
         </form>
+        <div id="nl-turn-history" class="workspace-card" hidden>
+          <h3>Turn history</h3>
+          <ol id="nl-turn-history-list"></ol>
+        </div>
+        <div id="nl-link-confirm" class="workspace-card" hidden>
+          <h3>Confirm schema links</h3>
+          <p class="scale-note">Select tables allowed for the plan, then confirm to draft and execute.</p>
+          <div id="nl-link-confirm-list"></div>
+          <div class="report-actions">
+            <button type="button" id="nl-confirm-plan">Confirm &amp; plan</button>
+            <button type="button" id="nl-confirm-run">Confirm &amp; run</button>
+          </div>
+        </div>
         <p id="nl-analytics-status" role="status"></p>
         <div id="nl-analytics-results"></div>
       </section>

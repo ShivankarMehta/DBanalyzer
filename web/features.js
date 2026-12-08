@@ -347,6 +347,128 @@
     });
   }
 
+  const autonomousForm = document.getElementById("autonomous-ops-form");
+  if (autonomousForm) {
+    autonomousForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const status = get("autonomous-ops-status");
+      const out = get("autonomous-ops-results");
+      const data = Object.fromEntries(new FormData(autonomousForm));
+      if (!schema?.snapshot_id && data.action !== "history") {
+        status.textContent = "Inspect a source first.";
+        return;
+      }
+      status.textContent = "Running autonomous ops…";
+      out.replaceChildren();
+      try {
+        const result = await post("/autonomous-ops", {
+          action: data.action || "overview",
+          snapshot_id: schema?.snapshot_id,
+          sql: data.sql || undefined,
+          metric: data.metric || undefined,
+          ...reportSource,
+        });
+        if (result.summary) out.append(node("p", result.summary));
+        if (result.workload) {
+          out.append(node("h3", "Workload fingerprint"));
+          out.append(tableFromRows(
+            ["Label", "Read", "Write", "Join", "Scan", "Hot tables"],
+            [[
+              result.workload.label,
+              Number(result.workload.read_heavy || 0).toFixed(2),
+              Number(result.workload.write_heavy || 0).toFixed(2),
+              Number(result.workload.join_heavy || 0).toFixed(2),
+              Number(result.workload.scan_heavy || 0).toFixed(2),
+              (result.workload.hot_tables || []).join(", "),
+            ]],
+          ));
+        }
+        if (result.knobs?.length) {
+          out.append(node("h3", "Knob tuning"));
+          out.append(tableFromRows(
+            ["Knob", "Current", "Suggested", "Confidence", "Rationale"],
+            result.knobs.map((item) => [item.name, item.current || "", item.suggested, Number(item.confidence || 0).toFixed(2), item.rationale]),
+          ));
+        }
+        if (result.indexes?.length) {
+          out.append(node("h3", "Index advisor"));
+          out.append(tableFromRows(
+            ["Action", "Table", "Columns", "Priority", "Reason"],
+            result.indexes.map((item) => [item.action, item.table, (item.columns || []).join(", "), item.priority, item.reason]),
+          ));
+        }
+        if (result.views?.length) {
+          out.append(node("h3", "Materialized view advisor"));
+          out.append(tableFromRows(
+            ["Name", "Tables", "Priority", "Purpose", "Tradeoff"],
+            result.views.map((item) => [item.name, (item.tables || []).join(", "), item.priority, item.purpose, item.tradeoff]),
+          ));
+        }
+        if (result.cardinality?.length) {
+          out.append(node("h3", "Learned cardinality"));
+          out.append(tableFromRows(
+            ["Expression", "Estimate", "Method", "Confidence"],
+            result.cardinality.map((item) => [item.expression, item.estimate, item.method, Number(item.confidence || 0).toFixed(2)]),
+          ));
+        }
+        if (result.rewrites?.length) {
+          out.append(node("h3", "Rewrite / hints"));
+          out.append(tableFromRows(
+            ["Technique", "Safe", "Approval", "Rationale", "Rewritten"],
+            result.rewrites.map((item) => [item.technique, item.safe ? "yes" : "no", item.approval || "", item.rationale, item.rewritten]),
+          ));
+        }
+        if (result.anomalies?.length) {
+          out.append(node("h3", "Anomalies"));
+          out.append(tableFromRows(
+            ["Kind", "Severity", "Metric", "Observed", "Baseline", "Detail"],
+            result.anomalies.map((item) => [item.kind, item.severity, item.metric || "", item.observed ?? "", item.baseline ?? "", item.detail]),
+          ));
+        }
+        if (result.agents?.length) {
+          out.append(node("h3", "Multi-agent diagnosis"));
+          out.append(tableFromRows(
+            ["Role", "Finding", "Confidence", "Evidence"],
+            result.agents.map((item) => [item.role, item.finding, Number(item.confidence || 0).toFixed(2), (item.evidence || []).join("; ")]),
+          ));
+        }
+        if (result.repairs?.length) {
+          out.append(node("h3", "Repair suggestions"));
+          out.append(tableFromRows(
+            ["Title", "Priority", "Approval", "Risk", "Steps", "Rollback"],
+            result.repairs.map((item) => [item.title, item.priority, item.approval, item.risk, item.steps, item.rollback]),
+          ));
+        }
+        if (result.physical_design?.length) {
+          out.append(node("h3", "Continuous physical design"));
+          out.append(tableFromRows(
+            ["Kind", "Target", "Priority", "Benefit", "Cost", "Approval"],
+            result.physical_design.map((item) => [item.kind, item.target, item.priority, item.benefit, item.cost, item.approval]),
+          ));
+        }
+        if (result.history?.length) {
+          out.append(node("h3", "History"));
+          out.append(tableFromRows(
+            ["Kind", "ID", "Snapshot", "Updated", "Detail"],
+            result.history.map((item) => [item.kind, item.id, item.snapshot || "", item.updated || "", item.detail || item.severity || ""]),
+          ));
+        }
+        if (window.AnalyzerUI?.attachTrust) {
+          window.AnalyzerUI.attachTrust(node, out, {
+            lines: [
+              "Autonomous ops uses the inspected catalog and workload fingerprint heuristics; suggestions are advisory.",
+              "Repair playbooks require human confirmation before change-center rehearsal or production apply.",
+            ],
+            open: true,
+          });
+        }
+        status.textContent = result.summary || "Autonomous ops complete.";
+      } catch (error) {
+        status.textContent = error.message;
+      }
+    });
+  }
+
   const offlineCache = document.getElementById("offline-cache-snapshot");
   if (offlineCache) {
     offlineCache.addEventListener("click", async () => {

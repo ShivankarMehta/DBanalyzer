@@ -136,6 +136,7 @@
       <div class="workspace-tool-list" role="tablist" aria-label="Operations" data-tool-area="operations" hidden>
         <button type="button" role="tab" id="tab-analysis" data-tool="health" aria-selected="false" aria-controls="panel-analysis" tabindex="-1">Health and analysis</button>
         <button type="button" role="tab" id="tab-operations" data-tool="workspace" aria-selected="false" aria-controls="panel-operations" tabindex="-1">Change center</button>
+        <button type="button" role="tab" id="tab-autonomous-ops" data-tool="health" aria-selected="false" aria-controls="panel-autonomous-ops" tabindex="-1">Autonomous ops</button>
         <button type="button" role="tab" id="tab-quality" data-tool="health" aria-selected="false" aria-controls="panel-quality" tabindex="-1">Check data quality</button>
         <button type="button" role="tab" id="tab-source-compare" data-tool="workspace" aria-selected="false" aria-controls="panel-source-compare" tabindex="-1">Compare sources</button>
       </div>
@@ -223,6 +224,21 @@
           <div><dt>Managed embeddings + indexes</dt><dd>Index notes, glossary, or schema snippets into workspace vector stores (keyword-only when embeddings are unavailable).</dd></div>
           <div><dt>Hybrid search for RAG</dt><dd>Combine vector similarity, SQL/attribute filters, and full-text cues, then re-rank with RRF and compress context for the model.</dd></div>
           <div><dt>Schema / metadata graph</dt><dd>Retrieve neighboring tables and FK edges so answers stay grounded in the catalog graph, not just keyword hits.</dd></div>
+        </dl>
+      </section>
+      <section class="product-section" aria-labelledby="home-autonomous-ops-title">
+        <div class="heading">
+          <div>
+            <h3 id="home-autonomous-ops-title">Autonomous DBaaS ops</h3>
+            <p>Self-driving tuning, advisors, anomaly diagnosis, and continuous physical design on top of your inspected catalog.</p>
+          </div>
+          <button type="button" data-workspace-target="tab-autonomous-ops">Open autonomous ops</button>
+        </div>
+        <dl class="home-optimization-grid">
+          <div><dt>Knob tuning + advisors</dt><dd>Workload-aware knob packs plus index and materialized-view recommendations with space/time trade-offs.</dd></div>
+          <div><dt>Learned cardinality &amp; rewrite</dt><dd>FK-aware cardinality priors steer join-order hints and safe SQL rewrite suggestions.</dd></div>
+          <div><dt>Anomaly → multi-agent RCA</dt><dd>Detect regressions, run chief/resource/SQL/storage experts, and surface repair playbooks with approval gates.</dd></div>
+          <div><dt>Continuous physical design</dt><dd>Fingerprint templates and keep index/MV/partition proposals aligned as the workload drifts.</dd></div>
         </dl>
       </section>
       <section class="product-section" aria-labelledby="home-optimization-title">
@@ -967,6 +983,33 @@
         </div>
         </div>
       </section>
+    <section id="panel-autonomous-ops" data-tool="health" role="tabpanel" aria-labelledby="tab-autonomous-ops" hidden>
+      <h2>Autonomous DBaaS ops</h2>
+      <p class="section-guide">Auto knob tuning, index/view advisors, learned cardinality and rewrite, anomaly multi-agent diagnosis, and workload-aware continuous physical design. Suggestions stay advisory until you approve repairs.</p>
+      <form id="autonomous-ops-form" class="workspace-card">
+        <label>Action
+          <select name="action">
+            <option value="overview">Full overview</option>
+            <option value="tune">Auto knob tuning</option>
+            <option value="advise-indexes">Index advisor</option>
+            <option value="advise-views">Materialized view advisor</option>
+            <option value="cardinality">Learned cardinality</option>
+            <option value="rewrite">SQL rewrite / hints</option>
+            <option value="detect">Anomaly detection</option>
+            <option value="diagnose">Multi-agent root-cause</option>
+            <option value="repair">Repair suggestions</option>
+            <option value="physical-design">Continuous physical design</option>
+            <option value="fingerprint">Workload fingerprint</option>
+            <option value="history">History</option>
+          </select>
+        </label>
+        <label>Optional SQL / template cue <textarea name="sql" maxlength="4000" placeholder="SELECT status, SUM(total) FROM orders GROUP BY status"></textarea></label>
+        <label>Metric filter <input name="metric" maxlength="80" placeholder="optional, e.g. p95_scan_ms"></label>
+        <button type="submit">Run autonomous ops</button>
+      </form>
+      <p id="autonomous-ops-status" role="status"></p>
+      <div id="autonomous-ops-results"></div>
+    </section>
     <section id="panel-operations" data-tool="workspace" role="tabpanel" aria-labelledby="tab-operations" hidden>
       <div class="heading">
         <div><h2>Operations change center</h2><p>Rehearse changes, review incidents, and manage test service access.</p></div>

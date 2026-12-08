@@ -444,7 +444,7 @@ func handlerWithPolicy(address string, policy *hostedPolicy, states ...*appState
 		case "/ask", "/chat", "/chat-data", "/report-draft", "/product-help", "/analysis", "/analysis-jobs",
 			"/health-explain", "/database-advisor", "/document-upload", "/document-question", "/financial-dashboard-draft",
 			"/financial-dashboard-explain", "/store-demo-explain", "/database-runner", "/transfer-runs", "/transfer-preview",
-			"/relational-vector-search", "/relational-vector-index", "/report":
+			"/relational-vector-search", "/relational-vector-index", "/report", "/nl-analytics", "/retrieval-ai", "/investigation":
 			defer func() { logAIEvent(r.Context(), "tool.call", r.URL.Path, fmt.Sprint(responseStatus)) }()
 		}
 		if governedMode() && !permittedGovernedRoute(r.URL.Path) {
@@ -821,6 +821,24 @@ func handlerWithPolicy(address string, policy *hostedPolicy, states ...*appState
 				return
 			}
 			result, err = state.runInvestigation(r.Context(), input)
+		case "/nl-analytics":
+			var input nlAnalyticsRequest
+			if state == nil || body.Decode(&input) != nil {
+				fail(400, "Invalid NL analytics request.")
+				return
+			}
+			ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
+			defer cancel()
+			result, err = state.runNLAnalytics(ctx, input)
+		case "/retrieval-ai":
+			var input retrievalAIRequest
+			if state == nil || body.Decode(&input) != nil {
+				fail(400, "Invalid retrieval AI request.")
+				return
+			}
+			ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
+			defer cancel()
+			result, err = state.runRetrievalAI(ctx, input)
 		case "/dashboard-drill":
 			var input drillRequest
 			if state == nil || body.Decode(&input) != nil {

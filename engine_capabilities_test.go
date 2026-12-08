@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strings"
 	"testing"
 )
 
@@ -84,14 +85,47 @@ func TestNormalizeSQLDialectMultiEngine(t *testing.T) {
 }
 
 func TestAdviseKnobsMultiEngine(t *testing.T) {
-	fp := workloadFingerprint{Label: "read_heavy", ReadHeavy: 0.8, JoinHeavy: 0.4, WriteHeavy: 0.2, ScanHeavy: 0.3}
-	for _, engine := range []string{
-		"postgresql", "mysql", "sqlite", "mongodb", "sqlserver", "oracle",
-		"bigquery", "snowflake", "redis", "cassandra", "clickhouse", "neo4j", "elasticsearch",
-	} {
+	fp := workloadFingerprint{Label: "read_heavy", ReadHeavy: 0.8, JoinHeavy: 0.4, WriteHeavy: 0.2, ScanHeavy: 0.55, HotTables: []string{"orders"}}
+	for _, engine := range allConnectorEngineIDs() {
 		knobs := adviseKnobs(engine, fp)
 		if len(knobs) == 0 {
 			t.Fatalf("expected knobs for %s", engine)
+		}
+		cap := engineCapabilityFor(engine)
+		cat := catalog{Engine: engine, ConnectorID: engine, Objects: []object{
+			{Name: "orders", Kind: "table", Fields: []record{{"name": "id"}, {"name": "status"}}, Indexes: []record{}},
+		}}
+		indexes := adviseIndexes(cat, fp, 6)
+		if len(indexes) == 0 {
+			t.Fatalf("expected index advice for %s", engine)
+		}
+		views := adviseViews(cat, fp, 6)
+		if len(views) == 0 {
+			t.Fatalf("expected view advice for %s", engine)
+		}
+		rewrites := rewriteSQLAdvice(cat, "", fp)
+		if len(rewrites) == 0 {
+			t.Fatalf("expected rewrite/hint advice for %s", engine)
+		}
+		if cap.QueryLanguage != "sql" && cap.QueryLanguage != "mongodb" {
+			found := false
+			for _, r := range rewrites {
+				if r.Technique == "engine-native-hint" || strings.Contains(strings.ToLower(r.Rationale), "degrad") {
+					found = true
+					break
+				}
+			}
+			if !found {
+				t.Fatalf("%s non-SQL rewrite should degrade with label: %+v", engine, rewrites)
+			}
+		}
+		cards := estimateCardinalities(cat, "", 8)
+		if len(cards) == 0 {
+			t.Fatalf("expected cardinality for %s", engine)
+		}
+		design := continuousPhysicalDesign(cat, fp, 8)
+		if len(design) == 0 {
+			t.Fatalf("expected physical design for %s", engine)
 		}
 	}
 }

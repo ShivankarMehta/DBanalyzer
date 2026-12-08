@@ -28,6 +28,26 @@ func TestFingerprintAndKnobs(t *testing.T) {
 	if len(views) == 0 {
 		t.Fatal("expected view advice")
 	}
+	// Demo / preset IDs must resolve to dialect knobs (not bare sqlite defaults).
+	demoPG := adviseKnobs("demo-postgresql", fp)
+	foundShared := false
+	for _, k := range demoPG {
+		if k.Name == "shared_buffers" || k.Name == "work_mem" {
+			foundShared = true
+			break
+		}
+	}
+	if !foundShared {
+		t.Fatalf("demo-postgresql should emit Postgres-family knobs: %+v", demoPG)
+	}
+	redis := adviseKnobs("redis", fp)
+	if len(redis) == 0 {
+		t.Fatal("expected redis knobs")
+	}
+	pine := adviseKnobs("pinecone", fp)
+	if len(pine) == 0 {
+		t.Fatal("expected vector-store knobs")
+	}
 }
 
 func TestCardinalityRewriteAndDiagnosis(t *testing.T) {

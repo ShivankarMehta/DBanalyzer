@@ -276,25 +276,25 @@ func (s *appState) runAutonomousOps(ctx context.Context, input autonomousOpsRequ
 		result.NextStep = "Run advise (tune / advise-indexes / advise-views) then Approve or Dry-run, then re-measure."
 		needPersist = true
 	case "tune":
-		result.Knobs = adviseKnobs(cat.Engine, fp)
-		result.Summary = fmt.Sprintf("%d knob recommendations for %s workload", len(result.Knobs), fp.Label)
+		result.Knobs = adviseKnobs(engineID, fp)
+		result.Summary = fmt.Sprintf("%d knob recommendations for %s · %s", len(result.Knobs), engineID, fp.Label)
 		result.NextStep = "Approve or Ignore knob cards, or Dry-run a repair playbook, then re-measure."
 		needPersist = true
 	case "advise-indexes":
 		result.Indexes = adviseIndexes(cat, fp, limit)
-		result.Summary = fmt.Sprintf("%d index advisor items", len(result.Indexes))
+		result.Summary = fmt.Sprintf("%d index advisor items · %s", len(result.Indexes), cap.MaturityLabel)
 		result.NextStep = "Approve high-priority CREATE indexes, Dry-run pb-index-hot-tables, then re-measure."
 	case "advise-views":
 		result.Views = adviseViews(cat, fp, limit)
-		result.Summary = fmt.Sprintf("%d materialized-view advisor items", len(result.Views))
+		result.Summary = fmt.Sprintf("%d view/materialization advisor items · %s", len(result.Views), cap.MaturityLabel)
 		result.NextStep = "Approve MV cards worth the refresh tradeoff, then re-measure dashboard templates."
 	case "cardinality":
 		result.Cardinality = estimateCardinalities(cat, input.SQL, limit)
-		result.Summary = fmt.Sprintf("%d learned cardinality estimates", len(result.Cardinality))
+		result.Summary = fmt.Sprintf("%d learned cardinality estimates · %s", len(result.Cardinality), cap.MaturityLabel)
 		result.NextStep = "Use estimates with rewrite / join-order hints, then re-measure join error."
 	case "rewrite":
 		result.Rewrites = rewriteSQLAdvice(cat, input.SQL, fp)
-		result.Summary = fmt.Sprintf("%d rewrite suggestions", len(result.Rewrites))
+		result.Summary = fmt.Sprintf("%d rewrite/hint suggestions · %s", len(result.Rewrites), cap.MaturityLabel)
 		result.NextStep = "Approve safe rewrites, Dry-run risky ones, then re-measure latency."
 	case "detect":
 		result.Anomalies = detectAnomalies(cat, fp, input.Metric)
@@ -343,7 +343,7 @@ func (s *appState) runAutonomousOps(ctx context.Context, input autonomousOpsRequ
 		needPersist = true
 	case "loop":
 		// fingerprint → advise → detect/diagnose/repair → baseline measure (ready for approve → re-measure)
-		result.Knobs = adviseKnobs(cat.Engine, fp)
+		result.Knobs = adviseKnobs(engineID, fp)
 		result.Indexes = adviseIndexes(cat, fp, limit)
 		result.Views = adviseViews(cat, fp, minInt(limit, 8))
 		result.Cardinality = estimateCardinalities(cat, input.SQL, minInt(limit, 10))
@@ -358,12 +358,12 @@ func (s *appState) runAutonomousOps(ctx context.Context, input autonomousOpsRequ
 			LoopStage: "fingerprint→advise", Improved: false,
 			Notes: "Loop stage 1–2 complete (fingerprint + advise). Approve/Ignore/Dry-run, then run re-measure.",
 		}
-		result.Summary = fmt.Sprintf("AI4DB loop · fingerprint %s · %d knobs · %d indexes · %d views · %d repairs · ready for Approve/Dry-run → re-measure",
-			fp.Label, len(result.Knobs), len(result.Indexes), len(result.Views), len(result.Repairs))
+		result.Summary = fmt.Sprintf("AI4DB loop · %s · %s · fingerprint %s · %d knobs · %d indexes · %d views · %d repairs · ready for Approve/Dry-run → re-measure",
+			engineID, cap.MaturityLabel, fp.Label, len(result.Knobs), len(result.Indexes), len(result.Views), len(result.Repairs))
 		result.NextStep = "Approve or Ignore advisor cards, Dry-run a playbook, then action=re-measure."
 		needPersist = true
 	case "overview", "run":
-		result.Knobs = adviseKnobs(cat.Engine, fp)
+		result.Knobs = adviseKnobs(engineID, fp)
 		result.Indexes = adviseIndexes(cat, fp, limit)
 		result.Views = adviseViews(cat, fp, minInt(limit, 8))
 		result.Cardinality = estimateCardinalities(cat, input.SQL, minInt(limit, 10))
@@ -455,7 +455,7 @@ func fingerprintWorkload(cat catalog, sql string) workloadFingerprint {
 }
 
 func adviseKnobs(engine string, fp workloadFingerprint) []knobRecommendation {
-	engine = strings.ToLower(engine)
+	engine = strings.ToLower(strings.TrimSpace(engine))
 	cap := engineCapabilityFor(engine)
 	dialect := cap.Dialect
 	if dialect == "" {
@@ -471,7 +471,8 @@ func adviseKnobs(engine string, fp workloadFingerprint) []knobRecommendation {
 	}
 	switch {
 	case dialect == "postgresql" || strings.Contains(engine, "postgres") || engine == "cockroachdb" ||
-		engine == "yugabytedb" || engine == "timescaledb" || engine == "pgvector" || engine == "redshift":
+		engine == "yugabytedb" || engine == "timescaledb" || engine == "pgvector" || engine == "redshift" ||
+		engine == "demo-postgresql":
 		if fp.ReadHeavy > 0.6 {
 			add("shared_buffers", "128MB", "256MB", "Read-heavy fingerprint benefits from a larger shared buffer pool for hot pages.", 0.72)
 			add("effective_cache_size", "4GB", "6GB", "Raise planner cache assumption so index scans are preferred over sequential scans.", 0.68)
@@ -487,8 +488,14 @@ func adviseKnobs(engine string, fp workloadFingerprint) []knobRecommendation {
 		if engine == "redshift" {
 			add("wlm_query_slot_count", "1", "2", "Raise WLM slots for concurrent analytical templates on Redshift.", 0.55)
 		}
+		if engine == "pgvector" {
+			add("hnsw.ef_search", "40", "100", "Raise HNSW ef_search for recall under vector-heavy retrieval fingerprints.", 0.56)
+		}
+		if engine == "timescaledb" {
+			add("timescaledb.max_background_workers", "8", "16", "More background workers keep continuous aggregates fresh under scan-heavy templates.", 0.54)
+		}
 	case dialect == "mysql" || strings.Contains(engine, "mysql") || strings.Contains(engine, "maria") ||
-		engine == "demo" || engine == "tidb":
+		engine == "demo" || engine == "demo-mysql" || engine == "tidb":
 		if fp.ReadHeavy > 0.55 {
 			add("innodb_buffer_pool_size", "128M", "512M", "Buffer pool should cover hot OLTP/reporting working set inferred from catalog size signals.", 0.74)
 		}
@@ -497,7 +504,10 @@ func adviseKnobs(engine string, fp workloadFingerprint) []knobRecommendation {
 		}
 		add("innodb_flush_log_at_trx_commit", "1", "2", "For non-critical demo/dev workloads, slightly relax flush durability to cut fsync stalls (approval required in prod).", 0.5)
 		add("tmp_table_size", "16M", "64M", "Aggregations and distincts benefit from larger in-memory temp tables.", 0.62)
-	case engine == "sqlite" || (strings.HasPrefix(engine, "demo") && dialect == "sqlite"):
+		if engine == "tidb" {
+			add("tidb_distsql_scan_concurrency", "15", "30", "Raise TiDB DistSQL scan concurrency for analytical templates.", 0.52)
+		}
+	case engine == "sqlite":
 		add("cache_size", "-2000", "-20000", "Negative cache_size grows the page cache in KiB for read-heavy local analysis.", 0.7)
 		add("temp_store", "DEFAULT", "MEMORY", "Keep temp B-trees in memory for join/aggregate heavy local reports.", 0.64)
 		add("mmap_size", "0", "268435456", "Memory-map hot database pages for scan-bound reporting on local SSD.", 0.55)
@@ -519,6 +529,9 @@ func adviseKnobs(engine string, fp workloadFingerprint) []knobRecommendation {
 	case dialect == "snowflake" || engine == "snowflake":
 		add("WAREHOUSE_SIZE", "XSMALL", "SMALL", "Scale warehouse one step for join/scan-heavy fingerprint templates.", 0.58)
 		add("STATEMENT_TIMEOUT_IN_SECONDS", "172800", "600", "Cap runaway warehouse statements for autonomous experiments.", 0.55)
+	case dialect == "db2" || engine == "db2":
+		add("SORTHEAP", "default", "+25%", "Db2 sort heap helps join/aggregate templates under Heuristic AI mode.", 0.5)
+		add("DFT_QUERYOPT", "5", "7", "Raise default query optimization class for analytical fingerprints.", 0.48)
 	case engine == "redis" || engine == "valkey":
 		add("maxmemory-policy", "noeviction", "allkeys-lru", "Prefer LRU eviction under keyspace pressure inferred from catalog size.", 0.6)
 		add("maxmemory", "unbounded", "set explicit cap", "Bound Redis/Valkey memory for key browser workloads.", 0.58)
@@ -526,6 +539,9 @@ func adviseKnobs(engine string, fp workloadFingerprint) []knobRecommendation {
 	case engine == "cassandra" || engine == "scylladb":
 		add("compaction_throughput_mb_per_sec", "16", "64", "Raise compaction throughput under write-heavy wide-column fingerprints.", 0.55)
 		add("concurrent_reads", "32", "64", "Increase concurrent reads for scan-bound reporting templates.", 0.52)
+	case engine == "hbase":
+		add("hbase.regionserver.handler.count", "30", "60", "More RegionServer handlers for concurrent scan-bound templates.", 0.5)
+		add("hbase.hregion.memstore.flush.size", "128MB", "256MB", "Larger memstore flush size under write-heavy fingerprints.", 0.48)
 	case engine == "clickhouse" || dialect == "clickhouse":
 		add("max_memory_usage", "10GB", "raise for rollups", "Analytical MergeTree queries need bounded but adequate memory.", 0.57)
 		add("max_threads", "auto", "match cores", "Right-size query threads for scan-heavy ClickHouse workloads.", 0.54)
@@ -535,16 +551,31 @@ func adviseKnobs(engine string, fp workloadFingerprint) []knobRecommendation {
 	case engine == "neo4j" || dialect == "cypher":
 		add("dbms.memory.heap.max_size", "default", "+25%", "Graph traversals benefit from a larger heap under join-like path templates.", 0.52)
 		add("dbms.memory.pagecache.size", "default", "+25%", "Pin more graph pages for hot relationship scans.", 0.5)
+	case engine == "arangodb" || dialect == "aql":
+		add("query.memory-limit", "default", "+25%", "AQL joins/traversals need bounded but higher memory under Heuristic AI.", 0.5)
+		add("rocksdb.block-cache-size", "default", "+25%", "Pin hot graph/document blocks for scan-bound templates.", 0.48)
 	case engine == "duckdb" || dialect == "duckdb":
 		add("threads", "auto", "match cores", "DuckDB analytical scans scale with thread count.", 0.58)
 		add("memory_limit", "60%", "70%", "Allow larger memory for local analytical joins.", 0.55)
-	case engine == "influxdb" || engine == "prometheus":
-		add("retention", "default", "right-size hot window", "Keep hot time-series window aligned with reporting fingerprint.", 0.5)
-		add("scrape/write buffer", "default", "raise under write-heavy", "Buffer bursts when write-heavy templates dominate.", 0.48)
+	case engine == "influxdb":
+		add("storage-retention-check-interval", "default", "align to hot window", "Keep Influx retention checks aligned with reporting fingerprint.", 0.5)
+		add("storage-wal-fsync-delay", "0s", "100ms", "Batch WAL fsync under write-heavy time-series templates.", 0.48)
+	case engine == "prometheus":
+		add("storage.tsdb.retention.time", "15d", "right-size hot window", "Align Prometheus TSDB retention with reporting fingerprint ("+cap.MaturityLabel+").", 0.48)
+		add("query.max-concurrency", "20", "40", "Raise PromQL concurrency for scan-bound dashboard templates.", 0.45)
+	case engine == "couchdb" || engine == "couchbase" || engine == "firestore" || engine == "dynamodb":
+		add("read_capacity_or_cache", "default", "raise hot partitions", "Document/NoSQL metadata AI: scale read capacity/cache on hot collections ("+cap.MaturityLabel+").", 0.48)
+		add("ttl_or_compaction", "default", "right-size", "Align TTL/compaction with write-heavy fingerprint templates.", 0.46)
+		add("ai_ops_mode", "metadata", cap.MaturityLabel, cap.degradeSummary("knob tuning"), 0.42)
+	case cap.Family == "vector" || engine == "qdrant" || engine == "weaviate" || engine == "chroma" ||
+		engine == "pinecone" || engine == "milvus" || engine == "turbopuffer":
+		add("hnsw_ef_or_nprobe", "default", "raise for recall", "Vector search: trade latency for recall under retrieval-heavy fingerprints ("+cap.MaturityLabel+").", 0.5)
+		add("segment_or_shard_count", "default", "match ingest rate", "Right-size segments/shards for write vs query balance.", 0.46)
+		add("ai_ops_mode", "vector-metadata", cap.MaturityLabel, cap.degradeSummary("knob tuning"), 0.42)
 	default:
 		add("statement_timeout", "off", "30s", "Cap runaway analytical statements while continuous design experiments run ("+cap.MaturityLabel+").", 0.5)
 		add("max_connections", "100", "40", "Right-size connection pools for observed concurrent session signals.", 0.48)
-		if cap.AutonomousOps == "degraded" || cap.AutonomousOps == "heuristic" {
+		if cap.AutonomousOps == "degraded" || cap.AutonomousOps == "heuristic" || cap.Maturity == "preview" || cap.Maturity == "metadata" {
 			add("ai_ops_mode", "unlabeled", cap.MaturityLabel, cap.degradeSummary("autonomous ops"), 0.45)
 		}
 	}
@@ -556,9 +587,39 @@ func adviseKnobs(engine string, fp workloadFingerprint) []knobRecommendation {
 
 func adviseIndexes(cat catalog, fp workloadFingerprint, limit int) []indexAdvice {
 	out := []indexAdvice{}
+	engineID := resolveEngineID(cat, cat.Engine)
+	cap := engineCapabilityFor(engineID)
 	hot := map[string]bool{}
 	for _, name := range fp.HotTables {
 		hot[name] = true
+	}
+	// Non-SQL / metadata engines: emit honest layout advice instead of inventing SQL DDL.
+	if cap.QueryLanguage != "sql" && cap.QueryLanguage != "mongodb" && cap.QueryLanguage != "cql" {
+		target := firstTable(cat)
+		if target == "" {
+			target = engineID
+		}
+		priority := "medium"
+		if cap.AutonomousOps == "degraded" {
+			priority = "low"
+		}
+		out = append(out, indexAdvice{
+			Table: target, Columns: leadingColumns(cat, 2), Action: "review",
+			Reason: fmt.Sprintf("%s · index/layout advice is heuristic for %s (%s); validate in engine-native tooling.",
+				cap.MaturityLabel, engineID, cap.QueryLanguage),
+			Priority: priority, EstimateKB: 64, EstimatedGain: indexEstimatedGain(priority),
+		})
+		if len(fp.HotTables) > 0 {
+			out = append(out, indexAdvice{
+				Table: fp.HotTables[0], Columns: leadingColumns(cat, 1), Action: "review",
+				Reason: "Hot object under continuous physical design — prefer native secondary/search indexes over SQL CREATE INDEX.",
+				Priority: "medium", EstimateKB: 128, EstimatedGain: indexEstimatedGain("medium"),
+			})
+		}
+		if len(out) > limit {
+			out = out[:limit]
+		}
+		return out
 	}
 	for _, obj := range cat.Objects {
 		if obj.Kind != "table" && obj.Kind != "collection" && obj.Kind != "" {
@@ -655,6 +716,27 @@ func adviseIndexes(cat catalog, fp workloadFingerprint, limit int) []indexAdvice
 
 func adviseViews(cat catalog, fp workloadFingerprint, limit int) []viewAdvice {
 	out := []viewAdvice{}
+	engineID := resolveEngineID(cat, cat.Engine)
+	cap := engineCapabilityFor(engineID)
+	if cap.QueryLanguage != "sql" && cap.QueryLanguage != "mongodb" {
+		tables := fp.HotTables
+		if len(tables) == 0 {
+			tables = []string{engineID}
+		}
+		out = append(out, viewAdvice{
+			Name: "mat_" + sanitizeIdent(engineID) + "_hot_projection",
+			Tables: tables[:minInt(3, len(tables))],
+			Purpose: fmt.Sprintf("%s · prefer engine-native projections/materializations for %s (not SQL MV DDL).",
+				cap.MaturityLabel, cap.QueryLanguage),
+			Tradeoff: "Manual refresh or managed continuous aggregates; SQL CREATE MATERIALIZED VIEW may not apply.",
+			Priority: "medium", Refresh: "engine-native schedule",
+			EstimateKB: 256, EstimatedGain: viewEstimatedGain("medium"),
+		})
+		if len(out) > limit {
+			out = out[:limit]
+		}
+		return out
+	}
 	if len(fp.HotTables) >= 2 {
 		tables := append([]string{}, fp.HotTables[:minInt(3, len(fp.HotTables))]...)
 		out = append(out, viewAdvice{
@@ -705,6 +787,20 @@ func adviseViews(cat catalog, fp workloadFingerprint, limit int) []viewAdvice {
 			})
 		}
 	}
+	if len(out) == 0 {
+		tables := fp.HotTables
+		if len(tables) == 0 {
+			tables = []string{firstTable(cat)}
+		}
+		out = append(out, viewAdvice{
+			Name: "mv_" + sanitizeIdent(tables[0]) + "_watch",
+			Tables: tables[:minInt(2, len(tables))],
+			Purpose: "Watchlist materialization for continuous physical design under " + fp.Label + ".",
+			Tradeoff: "Small storage cost; drop if templates drift.",
+			Priority: "low", Refresh: "on demand", EstimateKB: 64,
+			EstimatedGain: viewEstimatedGain("low"),
+		})
+	}
 	sort.SliceStable(out, func(i, j int) bool {
 		rank := map[string]int{"high": 0, "medium": 1, "low": 2}
 		return rank[out[i].Priority] < rank[out[j].Priority]
@@ -717,9 +813,17 @@ func adviseViews(cat catalog, fp workloadFingerprint, limit int) []viewAdvice {
 
 func estimateCardinalities(cat catalog, sql string, limit int) []cardinalityEstimate {
 	out := []cardinalityEstimate{}
+	engineID := resolveEngineID(cat, cat.Engine)
+	cap := engineCapabilityFor(engineID)
+	methodPrefix := "learned"
+	noteSuffix := " for learned cost/join ordering."
+	if cap.AutonomousOps == "degraded" || cap.Maturity == "metadata" || cap.Maturity == "preview" {
+		methodPrefix = "heuristic-" + cap.Maturity
+		noteSuffix = " · " + cap.MaturityLabel + " prior (no live stats)."
+	}
 	for _, obj := range cat.Objects {
 		rows := 1000.0
-		method := "default-prior"
+		method := methodPrefix + "-default-prior"
 		conf := 0.4
 		if obj.SampleCount != nil {
 			rows = float64(*obj.SampleCount)
@@ -727,12 +831,12 @@ func estimateCardinalities(cat catalog, sql string, limit int) []cardinalityEsti
 			conf = 0.75
 		} else if len(obj.Fields) > 0 {
 			rows = float64(200 + len(obj.Fields)*80 + len(obj.References)*120)
-			method = "schema-heuristic"
+			method = methodPrefix + "-schema"
 			conf = 0.5
 		}
 		out = append(out, cardinalityEstimate{
 			Expression: obj.Name, Estimate: rows, Method: method, Confidence: round2(conf),
-			Notes: "Base table cardinality prior for learned cost/join ordering.",
+			Notes: "Base object cardinality prior" + noteSuffix,
 		})
 		for _, ref := range obj.References {
 			child := rows
@@ -765,6 +869,12 @@ func estimateCardinalities(cat catalog, sql string, limit int) []cardinalityEsti
 			Notes:      "Filter selectivity used by rewrite hints and index advisors.",
 		})
 	}
+	if len(out) == 0 {
+		out = append(out, cardinalityEstimate{
+			Expression: engineID + " catalog", Estimate: 1000, Method: methodPrefix + "-empty-catalog",
+			Confidence: 0.3, Notes: cap.degradeSummary("cardinality"),
+		})
+	}
 	if len(out) > limit {
 		out = out[:limit]
 	}
@@ -773,9 +883,37 @@ func estimateCardinalities(cat catalog, sql string, limit int) []cardinalityEsti
 
 func rewriteSQLAdvice(cat catalog, sql string, fp workloadFingerprint) []rewriteSuggestion {
 	out := []rewriteSuggestion{}
+	engineID := resolveEngineID(cat, cat.Engine)
+	cap := engineCapabilityFor(engineID)
 	original := strings.TrimSpace(sql)
+	if cap.QueryLanguage != "sql" && cap.QueryLanguage != "mongodb" {
+		cue := original
+		if cue == "" {
+			cue = "(" + cap.QueryLanguage + " template cue empty)"
+		}
+		out = append(out, rewriteSuggestion{
+			Original: cue,
+			Rewritten: fmt.Sprintf("-- %s · rewrite/hints degrade for %s (%s); use native query planner / EXPLAIN when available",
+				cap.MaturityLabel, engineID, cap.QueryLanguage),
+			Technique: "engine-native-hint",
+			Rationale: cap.degradeSummary("rewrite/hints"),
+			Safe: true, Approval: "auto-suggest",
+		})
+		if fp.ScanHeavy > 0.45 {
+			out = append(out, rewriteSuggestion{
+				Original: cue, Rewritten: "-- Prefer selective filters / projections before wide scans in " + cap.QueryLanguage,
+				Technique: "predicate-pushdown", Rationale: "Scan-heavy fingerprint still applies as a layout/query shaping hint.",
+				Safe: true, Approval: "auto-suggest",
+			})
+		}
+		return out
+	}
 	if original == "" {
-		original = "SELECT * FROM " + firstTable(cat) + " WHERE status = ?"
+		if cap.QueryLanguage == "mongodb" {
+			original = "db." + firstTable(cat) + ".find({})"
+		} else {
+			original = "SELECT * FROM " + firstTable(cat) + " WHERE status = ?"
+		}
 	}
 	lower := strings.ToLower(original)
 	if strings.Contains(lower, "select *") {
@@ -799,7 +937,7 @@ func rewriteSQLAdvice(cat catalog, sql string, fp workloadFingerprint) []rewrite
 	if fp.JoinHeavy > 0.3 {
 		out = append(out, rewriteSuggestion{
 			Original: original, Rewritten: "-- prefer nested-loop + index on FK child when outer cardinality is small\n" + original,
-			Technique: "join-order-hint", Rationale: "Learned cardinality suggests driving from the smaller FK parent/child side.",
+			Technique: "join-order-hint", Rationale: "Learned cardinality suggests driving from the smaller FK parent/child side (Neo/Bao-style steering).",
 			Safe: true, Approval: "auto-suggest",
 		})
 	}
@@ -810,8 +948,12 @@ func rewriteSQLAdvice(cat catalog, sql string, fp workloadFingerprint) []rewrite
 			Safe: true, Approval: "auto-suggest",
 		})
 	}
+	explainPrefix := "EXPLAIN "
+	if cap.Explain == "soft-skip" || cap.Explain == "unavailable" {
+		explainPrefix = "-- EXPLAIN soft-skipped (" + cap.MaturityLabel + "): "
+	}
 	out = append(out, rewriteSuggestion{
-		Original: original, Rewritten: "EXPLAIN " + stripExplain(original),
+		Original: original, Rewritten: explainPrefix + stripExplain(original),
 		Technique: "plan-steering", Rationale: "Capture classic optimizer plan before applying BAO-style hint steering.",
 		Safe: true, Approval: "auto-suggest",
 	})
@@ -890,65 +1032,79 @@ func diagnoseAnomalies(anomalies []anomalyFinding, cat catalog, fp workloadFinge
 func suggestRepairs(anomalies []anomalyFinding, fp workloadFingerprint, cat catalog) []repairSuggestion {
 	out := []repairSuggestion{}
 	seen := map[string]bool{}
+	engineID := resolveEngineID(cat, cat.Engine)
+	cap := engineCapabilityFor(engineID)
 	hot := firstTable(cat)
 	if len(fp.HotTables) > 0 {
 		hot = fp.HotTables[0]
+	}
+	cols := leadingColumns(cat, 2)
+	col0 := "id"
+	if len(cols) > 0 {
+		col0 = cols[0]
 	}
 	for _, anomaly := range anomalies {
 		var item repairSuggestion
 		switch anomaly.Kind {
 		case "missing_index":
+			cmds := []string{
+				fmt.Sprintf("CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_%s_ai4db ON %s (%s);", sanitizeIdent(hot), hot, strings.Join(cols, ", ")),
+				fmt.Sprintf("EXPLAIN ANALYZE SELECT * FROM %s WHERE %s = ?;", hot, col0),
+			}
+			steps := "Review index advisor output, rehearse CREATE INDEX in a disposable environment, then apply with online option when available."
+			if cap.QueryLanguage != "sql" {
+				cmds = []string{
+					fmt.Sprintf("-- %s · rehearse native secondary/search index on %s (%s)", cap.MaturityLabel, hot, cap.QueryLanguage),
+					"-- Dry-run only; apply via engine console after Approve",
+				}
+				steps = "Review layout advisor, rehearse engine-native indexes (not SQL DDL), then Approve for Change center."
+			}
 			item = repairSuggestion{
 				Title: "Create covering indexes on hot unindexed tables",
-				Steps: "Review index advisor output, rehearse CREATE INDEX in a disposable environment, then apply with online option when available.",
-				Risk:  "Write amplification and brief lock/metadata contention.", Approval: "human-confirm",
-				Rollback: "DROP INDEX for each added index after verifying query plans.", Priority: "high",
-				PlaybookID: "pb-index-hot-tables",
-				Commands: []string{
-					fmt.Sprintf("CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_%s_ai4db ON %s (%s);", sanitizeIdent(hot), hot, strings.Join(leadingColumns(cat, 2), ", ")),
-					fmt.Sprintf("EXPLAIN ANALYZE SELECT * FROM %s WHERE %s = ?;", hot, leadingColumns(cat, 1)[0]),
-				},
+				Steps: steps, Risk: "Write amplification and brief lock/metadata contention.", Approval: "human-confirm",
+				Rollback: "DROP INDEX / remove native index after verifying plans.", Priority: "high",
+				PlaybookID: "pb-index-hot-tables", Commands: cmds,
 			}
 		case "latency_regression":
 			item = repairSuggestion{
 				Title: "Apply read-path knob pack and predicate pushdown rewrites",
-				Steps: "Raise buffer/cache knobs from the tuner, add selective predicates or MV rollups, re-check p95 against baseline.",
+				Steps: "Raise buffer/cache knobs from the tuner (" + engineID + "), add selective predicates or MV rollups, re-check p95 against baseline.",
 				Risk:  "Memory pressure if cache knobs oversized.", Approval: "human-confirm",
 				Rollback: "Restore previous knob values from autonomous_workload history.", Priority: "high",
 				PlaybookID: "pb-latency-pack",
 				Commands: []string{
-					"-- SET shared_buffers / innodb_buffer_pool_size from knob advisor (session rehearsal)",
-					fmt.Sprintf("EXPLAIN SELECT status, COUNT(*) FROM %s GROUP BY status;", hot),
+					"-- Apply knob advisor suggestions for " + engineID + " (session rehearsal)",
+					fmt.Sprintf("-- Re-measure p95 against fingerprint %s", fp.Label),
 				},
 			}
 		case "plan_regression":
 			item = repairSuggestion{
 				Title: "Steer join order with learned cardinality",
-				Steps: "Use cardinality estimates to hint smaller build side; consider FK indexes; compare EXPLAIN before/after.",
+				Steps: "Use cardinality estimates to hint smaller build side; consider FK indexes; compare EXPLAIN before/after (" + cap.MaturityLabel + ").",
 				Risk:  "Hint skew if data distribution drifts.", Approval: "human-confirm",
 				Rollback: "Remove hints and revert to classic optimizer.", Priority: "medium",
 				PlaybookID: "pb-join-steer",
 				Commands: []string{
-					"EXPLAIN (FORMAT TEXT) /*+ leading(smaller_side) */ " + "SELECT 1;",
+					"-- BAO/Neo-style plan steering rehearsal for " + engineID,
 					"-- Compare join rows estimate vs learned FK cardinality priors",
 				},
 			}
 		case "checkpoint_pressure":
 			item = repairSuggestion{
 				Title: "Smooth checkpoint / flush behavior",
-				Steps: "Apply write-path knob suggestions (checkpoint target / flush policy) and monitor IO wait.",
+				Steps: "Apply write-path knob suggestions (checkpoint target / flush policy) for " + engineID + " and monitor IO wait.",
 				Risk:  "Durability trade-offs on some engines.", Approval: "human-confirm",
 				Rollback: "Restore durable flush settings immediately.", Priority: "medium",
 				PlaybookID: "pb-checkpoint",
 				Commands: []string{
-					"-- SET checkpoint_completion_target = 0.9;  -- or engine equivalent",
+					"-- Apply write-path knobs from advisor for " + engineID,
 					"-- Monitor checkpoint_write_mb_s vs baseline after change",
 				},
 			}
 		default:
 			item = repairSuggestion{
 				Title: "Continue continuous monitoring",
-				Steps: "Keep fingerprinting workload templates and re-run overview after schema or traffic changes.",
+				Steps: "Keep fingerprinting workload templates and re-run overview after schema or traffic changes (" + cap.MaturityLabel + ").",
 				Risk:  "None", Approval: "auto", Rollback: "n/a", Priority: "low",
 				PlaybookID: "pb-monitor",
 				Commands: []string{"-- No DDL; refresh fingerprint after traffic changes"},

@@ -746,7 +746,19 @@
     });
   }
 
-  function opsDecisionCard({ kind, title, gain, detail, payload }) {
+  async function postAutonomousDecision(action, { kind, title, payload, playbookId }) {
+    return post("/autonomous-ops", {
+      action,
+      snapshot_id: schema?.snapshot_id,
+      kind,
+      title,
+      playbook_id: playbookId || payload?.playbook_id || undefined,
+      payload: payload || {},
+      ...reportSource,
+    });
+  }
+
+  function opsDecisionCard({ kind, title, gain, detail, payload, playbookId }) {
     const card = node("article", undefined, "ops-card");
     card.append(node("p", kind, "direction-kicker"), node("h4", title));
     if (gain) card.append(node("p", gain, "estimated-gain"));
@@ -761,7 +773,7 @@
       const ok = window.AnalyzerUI?.confirmWrite
         ? await window.AnalyzerUI.confirmWrite({
           title: "Confirm write / DDL",
-          detail: `Approve ${kind}: ${title}. This queues a human-confirmed rehearsal path — nothing is applied until Change center confirms.`,
+          detail: `Approve ${kind}: ${title}. Persists the decision and queues a human-confirmed rehearsal path — nothing is applied until Change center confirms.`,
           payload,
           confirmLabel: "Approve",
         })
@@ -770,16 +782,26 @@
         get("autonomous-ops-status").textContent = "Approval cancelled.";
         return;
       }
-      card.classList.add("ops-card-approved");
-      approve.disabled = true;
-      ignore.disabled = true;
-      get("autonomous-ops-status").textContent = `Approved ${kind}: ${title}. Rehearse in Change center before production DDL.`;
+      try {
+        const result = await postAutonomousDecision("approve", { kind, title, payload, playbookId });
+        card.classList.add("ops-card-approved");
+        approve.disabled = true;
+        ignore.disabled = true;
+        get("autonomous-ops-status").textContent = result.summary || `Approved ${kind}: ${title}. Run re-measure next.`;
+      } catch (error) {
+        get("autonomous-ops-status").textContent = error.message;
+      }
     });
-    ignore.addEventListener("click", () => {
-      card.classList.add("ops-card-ignored");
-      approve.disabled = true;
-      ignore.disabled = true;
-      get("autonomous-ops-status").textContent = `Ignored ${kind}: ${title}.`;
+    ignore.addEventListener("click", async () => {
+      try {
+        const result = await postAutonomousDecision("ignore", { kind, title, payload, playbookId });
+        card.classList.add("ops-card-ignored");
+        approve.disabled = true;
+        ignore.disabled = true;
+        get("autonomous-ops-status").textContent = result.summary || `Ignored ${kind}: ${title}.`;
+      } catch (error) {
+        get("autonomous-ops-status").textContent = error.message;
+      }
     });
     actions.append(approve, ignore);
     card.append(actions);
@@ -811,6 +833,67 @@
     return wrap;
   }
 
+  function renderDryRunPlan(plan) {
+    const book = node("div", undefined, "dry-run-playbook workspace-card");
+    book.append(
+      node("h3", `Dry-run · ${plan.playbook_id || plan.title || "playbook"}`),
+      node("p", plan.title || ""),
+      node("p", plan.applied ? "Applied" : "Not applied (dry-run only)", "scale-note"),
+      node("p", plan.notes || "", "scale-note"),
+    );
+    if (plan.steps?.length) {
+      const list = node("ol", undefined, "rca-steps");
+      for (const step of plan.steps) list.append(node("li", step));
+      book.append(node("h5", "Steps"), list);
+    }
+    if (plan.commands?.length) {
+      book.append(node("h5", "Commands (rehearsal)"), node("pre", plan.commands.join("\n")));
+    }
+    book.append(node("p", `Risk: ${plan.risk || "n/a"} · Approval: ${plan.approval || "human-confirm"} · Rollback: ${plan.rollback || "n/a"}`, "scale-note"));
+    const actions = node("div", undefined, "report-actions");
+    const approve = node("button", "Approve playbook");
+    approve.type = "button";
+    approve.className = "workspace-connections";
+    approve.addEventListener("click", async () => {
+      try {
+        const result = await postAutonomousDecision("approve", {
+          kind: "Repair",
+          title: plan.title || plan.playbook_id,
+          playbookId: plan.playbook_id,
+          payload: plan,
+        });
+        get("autonomous-ops-status").textContent = result.summary || "Playbook approved. Run re-measure.";
+      } catch (error) {
+        get("autonomous-ops-status").textContent = error.message;
+      }
+    });
+    const change = node("button", "Open Change center");
+    change.type = "button";
+    change.addEventListener("click", () => {
+      document.querySelector('[data-workspace-target="tab-operations"]')?.click();
+    });
+    actions.append(approve, change);
+    book.append(actions);
+    return book;
+  }
+
+  function renderReMeasure(rm) {
+    const wrap = node("div", undefined, "workspace-card remeasure-panel");
+    wrap.append(node("h3", `Re-measure · ${rm.loop_stage || "closed loop"}`));
+    wrap.append(node("p", rm.notes || ""));
+    wrap.append(node("p", `Approved: ${rm.approved_count ?? 0} · Ignored: ${rm.ignored_count ?? 0} · Improved: ${rm.improved ? "yes" : "not yet"}`, "scale-note"));
+    wrap.append(tableFromRows(
+      ["Metric", "Before", "After", "Delta"],
+      [
+        ["p95_scan_ms", rm.before?.p95_scan_ms, rm.after?.p95_scan_ms, rm.delta?.p95_scan_ms],
+        ["join_rows_estimate_error", rm.before?.join_rows_estimate_error, rm.after?.join_rows_estimate_error, rm.delta?.join_rows_estimate_error],
+        ["ops_score", rm.before?.ops_score, rm.after?.ops_score, rm.delta?.ops_score],
+        ["scan_heavy", rm.before?.scan_heavy, rm.after?.scan_heavy, rm.delta?.scan_heavy],
+      ],
+    ));
+    return wrap;
+  }
+
   function anomalyTimeline(anomalies, agents, repairs) {
     const wrap = node("div", undefined, "anomaly-timeline");
     wrap.append(node("h3", "Anomaly timeline · RCA + dry-run playbook"));
@@ -828,32 +911,78 @@
       }
       if (!steps.length) rca.append(node("li", "No multi-agent findings yet — run diagnose."));
       entry.append(node("h5", "RCA steps"), rca);
-      const playbooks = (item.repairs?.length ? item.repairs : repairs || []).filter((repair) =>
-        !item.kind || repair.playbook_id || true,
-      ).slice(0, 2);
+      const playbooks = (item.repairs?.length ? item.repairs : repairs || []).slice(0, 3);
       for (const repair of playbooks) {
         const book = node("div", undefined, "dry-run-playbook");
         book.append(
-          node("h5", `Dry-run playbook · ${repair.playbook_id || repair.title}`),
+          node("h5", `Repair playbook · ${repair.playbook_id || repair.title}`),
           node("p", repair.steps || ""),
           node("p", `Risk: ${repair.risk || "n/a"} · Approval: ${repair.approval || "human-confirm"} · Rollback: ${repair.rollback || "n/a"}`, "scale-note"),
         );
-        const dryRun = node("button", "Dry-run in Change center");
+        if (repair.commands?.length) book.append(node("pre", repair.commands.join("\n")));
+        const actions = node("div", undefined, "report-actions");
+        const dryRun = node("button", "Dry-run");
         dryRun.type = "button";
         dryRun.addEventListener("click", async () => {
           const ok = window.AnalyzerUI?.confirmWrite
             ? await window.AnalyzerUI.confirmWrite({
               title: "Confirm dry-run playbook",
-              detail: repair.title,
+              detail: `${repair.title} — shows commands without applying.`,
               payload: repair,
-              confirmLabel: "Queue dry-run",
+              confirmLabel: "Dry-run",
             })
             : window.confirm(repair.title);
           if (!ok) return;
-          get("autonomous-ops-status").textContent = `Dry-run queued for ${repair.title}. Open Change center to rehearse.`;
-          document.querySelector('[data-workspace-target="tab-operations"]')?.click();
+          try {
+            const result = await post("/autonomous-ops", {
+              action: "dry-run",
+              snapshot_id: schema?.snapshot_id,
+              playbook_id: repair.playbook_id,
+              title: repair.title,
+              ...reportSource,
+            });
+            get("autonomous-ops-status").textContent = result.summary || `Dry-run ready for ${repair.title}.`;
+            if (result.dry_run) {
+              const host = get("autonomous-ops-results");
+              host.append(renderDryRunPlan(result.dry_run));
+            }
+          } catch (error) {
+            get("autonomous-ops-status").textContent = error.message;
+          }
         });
-        book.append(dryRun);
+        const approve = node("button", "Approve");
+        approve.type = "button";
+        approve.className = "workspace-connections";
+        approve.addEventListener("click", async () => {
+          try {
+            const result = await postAutonomousDecision("approve", {
+              kind: "Repair",
+              title: repair.title,
+              playbookId: repair.playbook_id,
+              payload: repair,
+            });
+            get("autonomous-ops-status").textContent = result.summary || "Repair approved.";
+          } catch (error) {
+            get("autonomous-ops-status").textContent = error.message;
+          }
+        });
+        const ignore = node("button", "Ignore");
+        ignore.type = "button";
+        ignore.addEventListener("click", async () => {
+          try {
+            const result = await postAutonomousDecision("ignore", {
+              kind: "Repair",
+              title: repair.title,
+              playbookId: repair.playbook_id,
+              payload: repair,
+            });
+            get("autonomous-ops-status").textContent = result.summary || "Repair ignored.";
+          } catch (error) {
+            get("autonomous-ops-status").textContent = error.message;
+          }
+        });
+        actions.append(dryRun, approve, ignore);
+        book.append(actions);
         entry.append(book);
       }
       wrap.append(entry);
@@ -880,12 +1009,14 @@
           snapshot_id: schema?.snapshot_id,
           sql: data.sql || undefined,
           metric: data.metric || undefined,
+          playbook_id: data.playbook_id || undefined,
           ...reportSource,
         });
         if (result.summary) out.append(node("p", result.summary));
+        if (result.next_step) out.append(node("p", `Next: ${result.next_step}`, "scale-note"));
         if (result.workload) out.append(fingerprintChart(result.workload));
         if (result.knobs?.length) {
-          out.append(node("h3", "Knob recommendations"));
+          out.append(node("h3", "Knob advisor"));
           const grid = node("div", undefined, "ops-card-grid");
           for (const item of result.knobs) {
             grid.append(opsDecisionCard({
@@ -899,7 +1030,7 @@
           out.append(grid);
         }
         if (result.indexes?.length) {
-          out.append(node("h3", "Index recommendations"));
+          out.append(node("h3", "Index advisor"));
           const grid = node("div", undefined, "ops-card-grid");
           for (const item of result.indexes) {
             grid.append(opsDecisionCard({
@@ -913,42 +1044,58 @@
           out.append(grid);
         }
         if (result.views?.length) {
-          out.append(node("h3", "Materialized view advisor"));
-          out.append(tableFromRows(
-            ["Name", "Tables", "Priority", "Purpose", "Tradeoff"],
-            result.views.map((item) => [item.name, (item.tables || []).join(", "), item.priority, item.purpose, item.tradeoff]),
-          ));
+          out.append(node("h3", "View advisor"));
+          const grid = node("div", undefined, "ops-card-grid");
+          for (const item of result.views) {
+            grid.append(opsDecisionCard({
+              kind: `View · ${item.priority || "medium"}`,
+              title: item.name,
+              gain: item.estimated_gain || item.priority,
+              detail: `${item.purpose} Tradeoff: ${item.tradeoff || "n/a"}. Tables: ${(item.tables || []).join(", ")}`,
+              payload: item,
+            }));
+          }
+          out.append(grid);
         }
         if (result.cardinality?.length) {
           out.append(node("h3", "Learned cardinality"));
           out.append(tableFromRows(
-            ["Expression", "Estimate", "Method", "Confidence"],
-            result.cardinality.map((item) => [item.expression, item.estimate, item.method, Number(item.confidence || 0).toFixed(2)]),
+            ["Expression", "Estimate", "Method", "Confidence", "Notes"],
+            result.cardinality.map((item) => [item.expression, item.estimate, item.method, Number(item.confidence || 0).toFixed(2), item.notes || ""]),
           ));
         }
         if (result.rewrites?.length) {
           out.append(node("h3", "Rewrite / hints"));
-          out.append(tableFromRows(
-            ["Technique", "Safe", "Approval", "Rationale", "Rewritten"],
-            result.rewrites.map((item) => [item.technique, item.safe ? "yes" : "no", item.approval || "", item.rationale, item.rewritten]),
-          ));
+          const grid = node("div", undefined, "ops-card-grid");
+          for (const item of result.rewrites) {
+            grid.append(opsDecisionCard({
+              kind: `Rewrite · ${item.technique}`,
+              title: item.technique,
+              gain: item.safe ? "Safe auto-suggest" : "Needs human-confirm",
+              detail: `${item.rationale}\n\n${item.rewritten || ""}`,
+              payload: item,
+            }));
+          }
+          out.append(grid);
         }
+        if (result.dry_run) out.append(renderDryRunPlan(result.dry_run));
+        if (result.re_measure) out.append(renderReMeasure(result.re_measure));
         if (result.anomalies?.length) {
           out.append(anomalyTimeline(result.anomalies, result.agents, result.repairs));
         } else {
           if (result.agents?.length) {
-            out.append(node("h3", "Multi-agent diagnosis"));
+            out.append(node("h3", "Multi-agent RCA"));
             out.append(tableFromRows(
               ["Role", "Finding", "Confidence", "Evidence"],
               result.agents.map((item) => [item.role, item.finding, Number(item.confidence || 0).toFixed(2), (item.evidence || []).join("; ")]),
             ));
           }
           if (result.repairs?.length) {
-            out.append(anomalyTimeline([{ kind: "repair", severity: "info", detail: "Repair suggestions", repairs: result.repairs }], result.agents, result.repairs));
+            out.append(anomalyTimeline([{ kind: "repair", severity: "info", detail: "Repair playbooks", repairs: result.repairs }], result.agents, result.repairs));
           }
         }
         if (result.physical_design?.length) {
-          out.append(node("h3", "Continuous physical design"));
+          out.append(node("h3", "Workload physical design"));
           const grid = node("div", undefined, "ops-card-grid");
           for (const item of result.physical_design) {
             grid.append(opsDecisionCard({
@@ -961,6 +1108,13 @@
           }
           out.append(grid);
         }
+        if (result.decisions?.length) {
+          out.append(node("h3", "Decisions (Approve / Ignore)"));
+          out.append(tableFromRows(
+            ["Decision", "Kind", "Title", "Playbook", "When"],
+            result.decisions.map((item) => [item.decision, item.kind, item.title, item.playbook || "", item.created_at || ""]),
+          ));
+        }
         if (result.history?.length) {
           out.append(node("h3", "History"));
           out.append(tableFromRows(
@@ -971,8 +1125,8 @@
         if (window.AnalyzerUI?.attachTrust) {
           window.AnalyzerUI.attachTrust(node, out, {
             lines: [
-              "Autonomous ops uses the inspected catalog and workload fingerprint heuristics; suggestions are advisory.",
-              "Approve opens a confirm modal before write/DDL rehearsal; Ignore dismisses the card.",
+              "AI4DB flow: fingerprint → advise (knobs/indexes/views/rewrite) → anomaly RCA → repair playbooks.",
+              "Approve / Ignore persist decisions; Dry-run shows commands without applying; re-measure closes the loop.",
             ],
             open: true,
           });

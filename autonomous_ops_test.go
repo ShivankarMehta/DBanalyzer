@@ -53,13 +53,17 @@ func TestCardinalityRewriteAndDiagnosis(t *testing.T) {
 	if len(agents) < 3 {
 		t.Fatalf("expected multi-agent panel: %+v", agents)
 	}
-	repairs := suggestRepairs(anomalies, fp)
+	repairs := suggestRepairs(anomalies, fp, c)
 	if len(repairs) == 0 {
 		t.Fatal("expected repairs")
 	}
 	design := continuousPhysicalDesign(c, fp, 10)
 	if len(design) == 0 {
 		t.Fatal("expected physical design proposals")
+	}
+	plan := buildDryRunPlan(repairs[0].PlaybookID, "", repairs, c, fp)
+	if plan.Applied || plan.PlaybookID == "" || len(plan.Steps) == 0 {
+		t.Fatalf("dry-run plan = %+v", plan)
 	}
 }
 
@@ -109,7 +113,7 @@ func TestAutonomousOpsActions(t *testing.T) {
 	}
 	defer state.db.Close()
 	ctx, catalog := testDemoCatalog(t, state)
-	for _, action := range []string{"tune", "advise-indexes", "advise-views", "cardinality", "rewrite", "detect", "diagnose", "repair", "physical-design", "fingerprint"} {
+	for _, action := range []string{"tune", "advise-indexes", "advise-views", "cardinality", "rewrite", "detect", "diagnose", "repair", "physical-design", "fingerprint", "dry-run", "loop", "re-measure"} {
 		result, err := state.runAutonomousOps(ctx, autonomousOpsRequest{Action: action, Snapshot: catalog.SnapshotID})
 		if err != nil {
 			t.Fatalf("%s: %v", action, err)
@@ -117,5 +121,31 @@ func TestAutonomousOpsActions(t *testing.T) {
 		if result.Action != action {
 			t.Fatalf("%s action mismatch: %s", action, result.Action)
 		}
+	}
+	approved, err := state.runAutonomousOps(ctx, autonomousOpsRequest{
+		Action: "approve", Snapshot: catalog.SnapshotID, Kind: "Knob", Title: "shared_buffers rehearsal",
+		Payload: record{"name": "shared_buffers", "suggested": "256MB"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(approved.Decisions) == 0 || approved.Decisions[0].Decision != "approve" {
+		t.Fatalf("approve = %+v", approved)
+	}
+	ignored, err := state.runAutonomousOps(ctx, autonomousOpsRequest{
+		Action: "ignore", Snapshot: catalog.SnapshotID, Kind: "Index", Title: "skip low priority",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ignored.Action != "ignore" {
+		t.Fatalf("ignore action = %s", ignored.Action)
+	}
+	remeasure, err := state.runAutonomousOps(ctx, autonomousOpsRequest{Action: "re-measure", Snapshot: catalog.SnapshotID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if remeasure.ReMeasure == nil || remeasure.ReMeasure.ApprovedCount < 1 {
+		t.Fatalf("re-measure = %+v", remeasure.ReMeasure)
 	}
 }

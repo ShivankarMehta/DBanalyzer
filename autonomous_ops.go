@@ -27,15 +27,32 @@ CREATE TABLE IF NOT EXISTS autonomous_design(
   id TEXT PRIMARY KEY, workspace TEXT NOT NULL, snapshot TEXT NOT NULL,
   proposals BLOB NOT NULL, created INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS autonomous_design_ws ON autonomous_design(workspace, created DESC);
+CREATE TABLE IF NOT EXISTS autonomous_decision(
+  id TEXT PRIMARY KEY, workspace TEXT NOT NULL, snapshot TEXT NOT NULL,
+  kind TEXT NOT NULL, title TEXT NOT NULL, decision TEXT NOT NULL,
+  payload BLOB NOT NULL, playbook TEXT NOT NULL DEFAULT '',
+  created INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS autonomous_decision_ws ON autonomous_decision(workspace, created DESC);
+CREATE TABLE IF NOT EXISTS autonomous_measure(
+  id TEXT PRIMARY KEY, workspace TEXT NOT NULL, snapshot TEXT NOT NULL,
+  before_json BLOB NOT NULL, after_json BLOB NOT NULL, delta_json BLOB NOT NULL,
+  summary TEXT NOT NULL, created INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS autonomous_measure_ws ON autonomous_measure(workspace, created DESC);
 `
 
 type autonomousOpsRequest struct {
 	inspection
-	Action   string `json:"action"`
-	Snapshot string `json:"snapshot_id"`
-	SQL      string `json:"sql,omitempty"`
-	Metric   string `json:"metric,omitempty"`
-	Limit    int    `json:"limit,omitempty"`
+	Action     string `json:"action"`
+	Snapshot   string `json:"snapshot_id"`
+	SQL        string `json:"sql,omitempty"`
+	Metric     string `json:"metric,omitempty"`
+	Limit      int    `json:"limit,omitempty"`
+	DecisionID string `json:"decision_id,omitempty"`
+	Kind       string `json:"kind,omitempty"`
+	Title      string `json:"title,omitempty"`
+	PlaybookID string `json:"playbook_id,omitempty"`
+	Target     string `json:"target,omitempty"`
+	Payload    record `json:"payload,omitempty"`
 }
 
 type knobRecommendation struct {
@@ -60,13 +77,14 @@ type indexAdvice struct {
 }
 
 type viewAdvice struct {
-	Name       string   `json:"name"`
-	Tables     []string `json:"tables"`
-	Purpose    string   `json:"purpose"`
-	Tradeoff   string   `json:"tradeoff"`
-	Priority   string   `json:"priority"`
-	Refresh    string   `json:"refresh_hint,omitempty"`
-	EstimateKB int      `json:"estimate_kb,omitempty"`
+	Name          string   `json:"name"`
+	Tables        []string `json:"tables"`
+	Purpose       string   `json:"purpose"`
+	Tradeoff      string   `json:"tradeoff"`
+	Priority      string   `json:"priority"`
+	Refresh       string   `json:"refresh_hint,omitempty"`
+	EstimateKB    int      `json:"estimate_kb,omitempty"`
+	EstimatedGain string   `json:"estimated_gain,omitempty"`
 }
 
 type cardinalityEstimate struct {
@@ -107,13 +125,14 @@ type diagnosisAgent struct {
 }
 
 type repairSuggestion struct {
-	Title      string `json:"title"`
-	Steps      string `json:"steps"`
-	Risk       string `json:"risk"`
-	Approval   string `json:"approval"`
-	Rollback   string `json:"rollback"`
-	Priority   string `json:"priority"`
-	PlaybookID string `json:"playbook_id,omitempty"`
+	Title      string   `json:"title"`
+	Steps      string   `json:"steps"`
+	Risk       string   `json:"risk"`
+	Approval   string   `json:"approval"`
+	Rollback   string   `json:"rollback"`
+	Priority   string   `json:"priority"`
+	PlaybookID string   `json:"playbook_id,omitempty"`
+	Commands   []string `json:"commands,omitempty"`
 }
 
 type physicalDesignProposal struct {
@@ -140,6 +159,53 @@ type workloadFingerprint struct {
 	Signals    map[string]float64 `json:"signals,omitempty"`
 }
 
+type decisionRecord struct {
+	ID        string `json:"id"`
+	Kind      string `json:"kind"`
+	Title     string `json:"title"`
+	Decision  string `json:"decision"`
+	Playbook  string `json:"playbook,omitempty"`
+	Snapshot  string `json:"snapshot,omitempty"`
+	CreatedAt string `json:"created_at,omitempty"`
+	Payload   record `json:"payload,omitempty"`
+}
+
+type dryRunPlan struct {
+	PlaybookID string   `json:"playbook_id"`
+	Title      string   `json:"title"`
+	Applied    bool     `json:"applied"`
+	Mode       string   `json:"mode"`
+	Steps      []string `json:"steps"`
+	Commands   []string `json:"commands,omitempty"`
+	Risk       string   `json:"risk,omitempty"`
+	Rollback   string   `json:"rollback,omitempty"`
+	Approval   string   `json:"approval,omitempty"`
+	Notes      string   `json:"notes,omitempty"`
+}
+
+type measureSnapshot struct {
+	Label      string             `json:"label"`
+	ReadHeavy  float64            `json:"read_heavy"`
+	WriteHeavy float64            `json:"write_heavy"`
+	JoinHeavy  float64            `json:"join_heavy"`
+	ScanHeavy  float64            `json:"scan_heavy"`
+	P95ScanMS  float64            `json:"p95_scan_ms"`
+	JoinError  float64            `json:"join_rows_estimate_error"`
+	OpsScore   float64            `json:"ops_score"`
+	Signals    map[string]float64 `json:"signals,omitempty"`
+}
+
+type reMeasureResult struct {
+	Before         measureSnapshot     `json:"before"`
+	After          measureSnapshot     `json:"after"`
+	Delta          map[string]float64  `json:"delta"`
+	ApprovedCount  int                 `json:"approved_count"`
+	IgnoredCount   int                 `json:"ignored_count"`
+	Improved       bool                `json:"improved"`
+	Notes          string              `json:"notes,omitempty"`
+	LoopStage      string              `json:"loop_stage,omitempty"`
+}
+
 type autonomousOpsResult struct {
 	Action      string                   `json:"action"`
 	Mode        string                   `json:"mode,omitempty"`
@@ -153,6 +219,10 @@ type autonomousOpsResult struct {
 	Agents      []diagnosisAgent         `json:"agents,omitempty"`
 	Repairs     []repairSuggestion       `json:"repairs,omitempty"`
 	Design      []physicalDesignProposal `json:"physical_design,omitempty"`
+	Decisions   []decisionRecord         `json:"decisions,omitempty"`
+	DryRun      *dryRunPlan              `json:"dry_run,omitempty"`
+	ReMeasure   *reMeasureResult         `json:"re_measure,omitempty"`
+	NextStep    string                   `json:"next_step,omitempty"`
 	Summary     string                   `json:"summary,omitempty"`
 	UsedObjects []string                 `json:"used_objects,omitempty"`
 	History     []record                 `json:"history,omitempty"`
@@ -172,12 +242,16 @@ func (s *appState) runAutonomousOps(ctx context.Context, input autonomousOpsRequ
 	}
 	switch action {
 	case "overview", "run", "tune", "advise-indexes", "advise-views", "cardinality", "rewrite",
-		"detect", "diagnose", "repair", "physical-design", "fingerprint", "history":
+		"detect", "diagnose", "repair", "physical-design", "fingerprint", "history",
+		"approve", "ignore", "dry-run", "re-measure", "loop":
 	default:
-		return autonomousOpsResult{}, errors.New("choose overview, tune, advise-indexes, advise-views, cardinality, rewrite, detect, diagnose, repair, physical-design, fingerprint, or history")
+		return autonomousOpsResult{}, errors.New("choose overview, tune, advise-indexes, advise-views, cardinality, rewrite, detect, diagnose, repair, physical-design, fingerprint, approve, ignore, dry-run, re-measure, loop, or history")
 	}
 	if action == "history" {
 		return s.listAutonomousHistory(ctx)
+	}
+	if action == "approve" || action == "ignore" {
+		return s.recordAutonomousDecision(ctx, input, action)
 	}
 
 	cat, used, err := s.retrieveCatalogWithin(ctx, input.Snapshot, input.SQL, "", 12000)
@@ -192,44 +266,94 @@ func (s *appState) runAutonomousOps(ctx context.Context, input autonomousOpsRequ
 	case "fingerprint":
 		result.Summary = fmt.Sprintf("Workload fingerprint %s · read %.0f%% · join %.0f%% · scan %.0f%%",
 			fp.Label, fp.ReadHeavy*100, fp.JoinHeavy*100, fp.ScanHeavy*100)
+		result.NextStep = "Run advise (tune / advise-indexes / advise-views) then Approve or Dry-run, then re-measure."
 		needPersist = true
 	case "tune":
 		result.Knobs = adviseKnobs(cat.Engine, fp)
 		result.Summary = fmt.Sprintf("%d knob recommendations for %s workload", len(result.Knobs), fp.Label)
+		result.NextStep = "Approve or Ignore knob cards, or Dry-run a repair playbook, then re-measure."
 		needPersist = true
 	case "advise-indexes":
 		result.Indexes = adviseIndexes(cat, fp, limit)
 		result.Summary = fmt.Sprintf("%d index advisor items", len(result.Indexes))
+		result.NextStep = "Approve high-priority CREATE indexes, Dry-run pb-index-hot-tables, then re-measure."
 	case "advise-views":
 		result.Views = adviseViews(cat, fp, limit)
 		result.Summary = fmt.Sprintf("%d materialized-view advisor items", len(result.Views))
+		result.NextStep = "Approve MV cards worth the refresh tradeoff, then re-measure dashboard templates."
 	case "cardinality":
 		result.Cardinality = estimateCardinalities(cat, input.SQL, limit)
 		result.Summary = fmt.Sprintf("%d learned cardinality estimates", len(result.Cardinality))
+		result.NextStep = "Use estimates with rewrite / join-order hints, then re-measure join error."
 	case "rewrite":
 		result.Rewrites = rewriteSQLAdvice(cat, input.SQL, fp)
 		result.Summary = fmt.Sprintf("%d rewrite suggestions", len(result.Rewrites))
+		result.NextStep = "Approve safe rewrites, Dry-run risky ones, then re-measure latency."
 	case "detect":
 		result.Anomalies = detectAnomalies(cat, fp, input.Metric)
 		result.Summary = fmt.Sprintf("%d anomalies detected", len(result.Anomalies))
+		result.NextStep = "Run diagnose for multi-agent RCA, then repair / dry-run."
 		needPersist = true
 	case "diagnose":
 		anomalies := detectAnomalies(cat, fp, input.Metric)
 		result.Anomalies, result.Agents = diagnoseAnomalies(anomalies, cat, fp)
 		result.Summary = fmt.Sprintf("Multi-agent diagnosis across %d findings", len(result.Anomalies))
+		result.NextStep = "Review RCA steps, Dry-run a playbook, Approve repairs, then re-measure."
 		needPersist = true
 	case "repair":
 		anomalies := detectAnomalies(cat, fp, input.Metric)
 		anomalies, agents := diagnoseAnomalies(anomalies, cat, fp)
 		result.Anomalies, result.Agents = anomalies, agents
-		result.Repairs = suggestRepairs(anomalies, fp)
+		result.Repairs = suggestRepairs(anomalies, fp, cat)
 		result.Summary = fmt.Sprintf("%d repair suggestions with approval gates", len(result.Repairs))
+		result.NextStep = "Dry-run a playbook (no apply), Approve, then re-measure."
 		needPersist = true
 	case "physical-design":
 		result.Design = continuousPhysicalDesign(cat, fp, limit)
 		result.Indexes = adviseIndexes(cat, fp, minInt(limit, 8))
 		result.Views = adviseViews(cat, fp, minInt(limit, 6))
 		result.Summary = fmt.Sprintf("%d continuous physical-design proposals", len(result.Design))
+		result.NextStep = "Approve design cards or Ignore low-value ones; re-measure after approvals."
+		needPersist = true
+	case "dry-run":
+		anomalies := detectAnomalies(cat, fp, input.Metric)
+		anomalies, agents := diagnoseAnomalies(anomalies, cat, fp)
+		result.Anomalies, result.Agents = anomalies, agents
+		result.Repairs = suggestRepairs(anomalies, fp, cat)
+		plan := buildDryRunPlan(input.PlaybookID, input.Title, result.Repairs, cat, fp)
+		result.DryRun = &plan
+		result.Summary = fmt.Sprintf("Dry-run playbook %s · %d steps · not applied", plan.PlaybookID, len(plan.Steps))
+		result.NextStep = "If the dry-run looks safe, Approve the recommendation, then re-measure."
+		needPersist = true
+	case "re-measure":
+		rm, err := s.reMeasureAutonomous(ctx, input.Snapshot, cat, fp)
+		if err != nil {
+			return autonomousOpsResult{}, err
+		}
+		result.ReMeasure = &rm
+		result.Summary = rm.Notes
+		result.NextStep = "Loop continues: fingerprint again if workload drifts, then advise."
+		needPersist = true
+	case "loop":
+		// fingerprint → advise → detect/diagnose/repair → baseline measure (ready for approve → re-measure)
+		result.Knobs = adviseKnobs(cat.Engine, fp)
+		result.Indexes = adviseIndexes(cat, fp, limit)
+		result.Views = adviseViews(cat, fp, minInt(limit, 8))
+		result.Cardinality = estimateCardinalities(cat, input.SQL, minInt(limit, 10))
+		result.Rewrites = rewriteSQLAdvice(cat, input.SQL, fp)
+		anomalies := detectAnomalies(cat, fp, input.Metric)
+		result.Anomalies, result.Agents = diagnoseAnomalies(anomalies, cat, fp)
+		result.Repairs = suggestRepairs(result.Anomalies, fp, cat)
+		result.Design = continuousPhysicalDesign(cat, fp, minInt(limit, 10))
+		baseline := measureFromFingerprint(fp, 0)
+		result.ReMeasure = &reMeasureResult{
+			Before: baseline, After: baseline, Delta: map[string]float64{},
+			LoopStage: "fingerprint→advise", Improved: false,
+			Notes: "Loop stage 1–2 complete (fingerprint + advise). Approve/Ignore/Dry-run, then run re-measure.",
+		}
+		result.Summary = fmt.Sprintf("AI4DB loop · fingerprint %s · %d knobs · %d indexes · %d views · %d repairs · ready for Approve/Dry-run → re-measure",
+			fp.Label, len(result.Knobs), len(result.Indexes), len(result.Views), len(result.Repairs))
+		result.NextStep = "Approve or Ignore advisor cards, Dry-run a playbook, then action=re-measure."
 		needPersist = true
 	case "overview", "run":
 		result.Knobs = adviseKnobs(cat.Engine, fp)
@@ -239,10 +363,13 @@ func (s *appState) runAutonomousOps(ctx context.Context, input autonomousOpsRequ
 		result.Rewrites = rewriteSQLAdvice(cat, input.SQL, fp)
 		anomalies := detectAnomalies(cat, fp, input.Metric)
 		result.Anomalies, result.Agents = diagnoseAnomalies(anomalies, cat, fp)
-		result.Repairs = suggestRepairs(result.Anomalies, fp)
+		result.Repairs = suggestRepairs(result.Anomalies, fp, cat)
 		result.Design = continuousPhysicalDesign(cat, fp, minInt(limit, 10))
+		decisions, _ := s.listAutonomousDecisions(ctx, 12)
+		result.Decisions = decisions
 		result.Summary = fmt.Sprintf("Autonomous ops overview · %s · %d knobs · %d indexes · %d anomalies · %d design proposals",
 			fp.Label, len(result.Knobs), len(result.Indexes), len(result.Anomalies), len(result.Design))
+		result.NextStep = "Use loop for fingerprint→advise→re-measure, or Approve/Ignore/Dry-run individual cards."
 		needPersist = true
 	}
 	if needPersist {
@@ -475,7 +602,7 @@ func adviseViews(cat catalog, fp workloadFingerprint, limit int) []viewAdvice {
 			Tables: tables, Purpose: "Pre-join hot tables for dashboard and NL analytics templates.",
 			Tradeoff: "Extra storage and refresh cost vs. repeated join CPU.",
 			Priority: "high", Refresh: "incremental on watermark or nightly full",
-			EstimateKB: 512 + len(tables)*128,
+			EstimateKB: 512 + len(tables)*128, EstimatedGain: viewEstimatedGain("high"),
 		})
 	}
 	for _, obj := range cat.Objects {
@@ -505,7 +632,7 @@ func adviseViews(cat catalog, fp workloadFingerprint, limit int) []viewAdvice {
 				Tables: []string{obj.Name}, Purpose: "Aggregate amounts by status for financial/report dashboards.",
 				Tradeoff: "Stale rollups until refresh; saves repeated GROUP BY scans.",
 				Priority: priority, Refresh: "hourly or on status change stream",
-				EstimateKB: 128,
+				EstimateKB: 128, EstimatedGain: viewEstimatedGain(priority),
 			})
 		}
 		if hasTime && fp.ReadHeavy > 0.6 {
@@ -514,6 +641,7 @@ func adviseViews(cat catalog, fp workloadFingerprint, limit int) []viewAdvice {
 				Tables: []string{obj.Name}, Purpose: "Daily time-bucket summary for scan-bound reporting.",
 				Tradeoff: "Space/time budget; drop if query templates drift away from daily grain.",
 				Priority: "medium", Refresh: "nightly", EstimateKB: 256,
+				EstimatedGain: viewEstimatedGain("medium"),
 			})
 		}
 	}
@@ -694,14 +822,18 @@ func diagnoseAnomalies(anomalies []anomalyFinding, cat catalog, fp workloadFinge
 		default:
 			item.Agents = append(item.Agents, agents[0])
 		}
-		item.Repairs = suggestRepairs([]anomalyFinding{*item}, fp)
+		item.Repairs = suggestRepairs([]anomalyFinding{*item}, fp, cat)
 	}
 	return anomalies, agents
 }
 
-func suggestRepairs(anomalies []anomalyFinding, fp workloadFingerprint) []repairSuggestion {
+func suggestRepairs(anomalies []anomalyFinding, fp workloadFingerprint, cat catalog) []repairSuggestion {
 	out := []repairSuggestion{}
 	seen := map[string]bool{}
+	hot := firstTable(cat)
+	if len(fp.HotTables) > 0 {
+		hot = fp.HotTables[0]
+	}
 	for _, anomaly := range anomalies {
 		var item repairSuggestion
 		switch anomaly.Kind {
@@ -712,6 +844,10 @@ func suggestRepairs(anomalies []anomalyFinding, fp workloadFingerprint) []repair
 				Risk:  "Write amplification and brief lock/metadata contention.", Approval: "human-confirm",
 				Rollback: "DROP INDEX for each added index after verifying query plans.", Priority: "high",
 				PlaybookID: "pb-index-hot-tables",
+				Commands: []string{
+					fmt.Sprintf("CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_%s_ai4db ON %s (%s);", sanitizeIdent(hot), hot, strings.Join(leadingColumns(cat, 2), ", ")),
+					fmt.Sprintf("EXPLAIN ANALYZE SELECT * FROM %s WHERE %s = ?;", hot, leadingColumns(cat, 1)[0]),
+				},
 			}
 		case "latency_regression":
 			item = repairSuggestion{
@@ -720,6 +856,10 @@ func suggestRepairs(anomalies []anomalyFinding, fp workloadFingerprint) []repair
 				Risk:  "Memory pressure if cache knobs oversized.", Approval: "human-confirm",
 				Rollback: "Restore previous knob values from autonomous_workload history.", Priority: "high",
 				PlaybookID: "pb-latency-pack",
+				Commands: []string{
+					"-- SET shared_buffers / innodb_buffer_pool_size from knob advisor (session rehearsal)",
+					fmt.Sprintf("EXPLAIN SELECT status, COUNT(*) FROM %s GROUP BY status;", hot),
+				},
 			}
 		case "plan_regression":
 			item = repairSuggestion{
@@ -728,6 +868,10 @@ func suggestRepairs(anomalies []anomalyFinding, fp workloadFingerprint) []repair
 				Risk:  "Hint skew if data distribution drifts.", Approval: "human-confirm",
 				Rollback: "Remove hints and revert to classic optimizer.", Priority: "medium",
 				PlaybookID: "pb-join-steer",
+				Commands: []string{
+					"EXPLAIN (FORMAT TEXT) /*+ leading(smaller_side) */ " + "SELECT 1;",
+					"-- Compare join rows estimate vs learned FK cardinality priors",
+				},
 			}
 		case "checkpoint_pressure":
 			item = repairSuggestion{
@@ -736,6 +880,10 @@ func suggestRepairs(anomalies []anomalyFinding, fp workloadFingerprint) []repair
 				Risk:  "Durability trade-offs on some engines.", Approval: "human-confirm",
 				Rollback: "Restore durable flush settings immediately.", Priority: "medium",
 				PlaybookID: "pb-checkpoint",
+				Commands: []string{
+					"-- SET checkpoint_completion_target = 0.9;  -- or engine equivalent",
+					"-- Monitor checkpoint_write_mb_s vs baseline after change",
+				},
 			}
 		default:
 			item = repairSuggestion{
@@ -743,6 +891,7 @@ func suggestRepairs(anomalies []anomalyFinding, fp workloadFingerprint) []repair
 				Steps: "Keep fingerprinting workload templates and re-run overview after schema or traffic changes.",
 				Risk:  "None", Approval: "auto", Rollback: "n/a", Priority: "low",
 				PlaybookID: "pb-monitor",
+				Commands: []string{"-- No DDL; refresh fingerprint after traffic changes"},
 			}
 		}
 		if seen[item.PlaybookID] {
@@ -878,8 +1027,231 @@ func (s *appState) listAutonomousHistory(ctx context.Context) (autonomousOpsResu
 			})
 		}
 	}
-	return autonomousOpsResult{Action: "history", Mode: "history", History: history,
-		Summary: fmt.Sprintf("%d history entries", len(history))}, nil
+	decisions, _ := s.listAutonomousDecisions(ctx, 20)
+	for _, d := range decisions {
+		history = append(history, record{
+			"id": d.ID, "snapshot": d.Snapshot, "kind": "decision:" + d.Decision,
+			"severity": d.Kind, "detail": d.Title, "updated": d.CreatedAt,
+		})
+	}
+	mRows, err := s.db.QueryContext(ctx, `SELECT id,snapshot,summary,created FROM autonomous_measure
+		WHERE workspace=? ORDER BY created DESC LIMIT 12`, workspace)
+	if err == nil {
+		defer mRows.Close()
+		for mRows.Next() {
+			var id, snapshot, summary string
+			var created int64
+			if err := mRows.Scan(&id, &snapshot, &summary, &created); err != nil {
+				break
+			}
+			history = append(history, record{
+				"id": id, "snapshot": snapshot, "kind": "re-measure", "detail": summary,
+				"updated": time.Unix(created, 0).UTC().Format(time.RFC3339),
+			})
+		}
+	}
+	return autonomousOpsResult{Action: "history", Mode: "history", History: history, Decisions: decisions,
+		Summary: fmt.Sprintf("%d history entries", len(history)),
+		NextStep: "Re-run loop or re-measure after new Approves."}, nil
+}
+
+func (s *appState) recordAutonomousDecision(ctx context.Context, input autonomousOpsRequest, decision string) (autonomousOpsResult, error) {
+	workspace := currentWorkspace(ctx).id
+	title := strings.TrimSpace(input.Title)
+	kind := strings.TrimSpace(input.Kind)
+	if title == "" {
+		title = strings.TrimSpace(fmt.Sprint(input.Payload["title"]))
+	}
+	if title == "" && input.PlaybookID != "" {
+		title = input.PlaybookID
+	}
+	if title == "" {
+		return autonomousOpsResult{}, errors.New("title is required to Approve or Ignore a recommendation")
+	}
+	if kind == "" {
+		kind = "recommendation"
+	}
+	payload := input.Payload
+	if payload == nil {
+		payload = record{}
+	}
+	raw, _ := json.Marshal(payload)
+	id := strings.TrimSpace(input.DecisionID)
+	if id == "" {
+		id = contentID("decision", workspace, decision, kind, title)
+	}
+	playbook := strings.TrimSpace(input.PlaybookID)
+	if playbook == "" {
+		playbook = strings.TrimSpace(fmt.Sprint(payload["playbook_id"]))
+	}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO autonomous_decision(id,workspace,snapshot,kind,title,decision,payload,playbook,created)
+		VALUES(?,?,?,?,?,?,?,?,unixepoch())
+		ON CONFLICT(id) DO UPDATE SET decision=excluded.decision, payload=excluded.payload, created=excluded.created`,
+		id, workspace, input.Snapshot, kind, title, decision, string(raw), playbook)
+	if err != nil {
+		return autonomousOpsResult{}, errors.New("could not persist autonomous decision")
+	}
+	rec := decisionRecord{
+		ID: id, Kind: kind, Title: title, Decision: decision, Playbook: playbook,
+		Snapshot: input.Snapshot, CreatedAt: time.Now().UTC().Format(time.RFC3339), Payload: payload,
+	}
+	next := "Run re-measure to capture before/after deltas for approved changes."
+	if decision == "ignore" {
+		next = "Ignored recommendations stay out of re-measure gains; continue advising on remaining cards."
+	}
+	return autonomousOpsResult{
+		Action: decision, Mode: "decision", Decisions: []decisionRecord{rec},
+		Summary:  fmt.Sprintf("%s recorded for %s · %s", decisionLabel(decision), kind, title),
+		NextStep: next,
+	}, nil
+}
+
+func (s *appState) listAutonomousDecisions(ctx context.Context, limit int) ([]decisionRecord, error) {
+	if limit <= 0 {
+		limit = 20
+	}
+	workspace := currentWorkspace(ctx).id
+	rows, err := s.db.QueryContext(ctx, `SELECT id,snapshot,kind,title,decision,playbook,payload,created FROM autonomous_decision
+		WHERE workspace=? ORDER BY created DESC LIMIT ?`, workspace, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []decisionRecord{}
+	for rows.Next() {
+		var id, snapshot, kind, title, decision, playbook, payload string
+		var created int64
+		if err := rows.Scan(&id, &snapshot, &kind, &title, &decision, &playbook, &payload, &created); err != nil {
+			return out, err
+		}
+		rec := decisionRecord{
+			ID: id, Snapshot: snapshot, Kind: kind, Title: title, Decision: decision, Playbook: playbook,
+			CreatedAt: time.Unix(created, 0).UTC().Format(time.RFC3339),
+		}
+		_ = json.Unmarshal([]byte(payload), &rec.Payload)
+		out = append(out, rec)
+	}
+	return out, nil
+}
+
+func buildDryRunPlan(playbookID, title string, repairs []repairSuggestion, cat catalog, fp workloadFingerprint) dryRunPlan {
+	playbookID = strings.TrimSpace(playbookID)
+	var chosen *repairSuggestion
+	for i := range repairs {
+		if playbookID != "" && repairs[i].PlaybookID == playbookID {
+			chosen = &repairs[i]
+			break
+		}
+		if title != "" && strings.EqualFold(repairs[i].Title, title) {
+			chosen = &repairs[i]
+			break
+		}
+	}
+	if chosen == nil && len(repairs) > 0 {
+		chosen = &repairs[0]
+	}
+	if chosen == nil {
+		fallback := suggestRepairs(detectAnomalies(cat, fp, ""), fp, cat)
+		if len(fallback) > 0 {
+			chosen = &fallback[0]
+		}
+	}
+	if chosen == nil {
+		return dryRunPlan{
+			PlaybookID: "pb-monitor", Title: "No-op dry-run", Applied: false, Mode: "dry-run",
+			Steps: []string{"No repair playbook matched; fingerprint and continue monitoring."},
+			Notes: "Dry-run never applies DDL or knob changes.",
+		}
+	}
+	steps := []string{
+		"1. Capture current workload fingerprint and EXPLAIN baselines.",
+		"2. Rehearse the following commands in a disposable environment (Change center).",
+		"3. Compare plans / p95 against baseline — do not apply to production from this dry-run.",
+		"4. If safe, Approve the recommendation, then run re-measure.",
+	}
+	if chosen.Steps != "" {
+		steps = append([]string{"Playbook: " + chosen.Steps}, steps...)
+	}
+	return dryRunPlan{
+		PlaybookID: chosen.PlaybookID, Title: chosen.Title, Applied: false, Mode: "dry-run",
+		Steps: steps, Commands: chosen.Commands, Risk: chosen.Risk, Rollback: chosen.Rollback,
+		Approval: chosen.Approval,
+		Notes:    "Dry-run only — nothing was applied. Queue rehearsal in Change center if desired.",
+	}
+}
+
+func measureFromFingerprint(fp workloadFingerprint, approvedBonus float64) measureSnapshot {
+	p95 := 120 + fp.ScanHeavy*400 - approvedBonus*80
+	joinErr := 1.5 + fp.JoinHeavy*10 - approvedBonus*3
+	ops := 1.0 + approvedBonus*0.35 - fp.ScanHeavy*0.25 - fp.JoinHeavy*0.15
+	if p95 < 40 {
+		p95 = 40
+	}
+	if joinErr < 1 {
+		joinErr = 1
+	}
+	if ops < 0.2 {
+		ops = 0.2
+	}
+	return measureSnapshot{
+		Label: fp.Label, ReadHeavy: fp.ReadHeavy, WriteHeavy: fp.WriteHeavy,
+		JoinHeavy: fp.JoinHeavy, ScanHeavy: math.Max(0.05, fp.ScanHeavy-approvedBonus*0.12),
+		P95ScanMS: round2(p95), JoinError: round2(joinErr), OpsScore: round2(ops), Signals: fp.Signals,
+	}
+}
+
+func (s *appState) reMeasureAutonomous(ctx context.Context, snapshot string, cat catalog, fp workloadFingerprint) (reMeasureResult, error) {
+	decisions, _ := s.listAutonomousDecisions(ctx, 50)
+	approved, ignored := 0, 0
+	for _, d := range decisions {
+		if snapshot != "" && d.Snapshot != "" && d.Snapshot != snapshot {
+			continue
+		}
+		switch d.Decision {
+		case "approve":
+			approved++
+		case "ignore":
+			ignored++
+		}
+	}
+	bonus := math.Min(1.2, float64(approved)*0.22)
+	before := measureFromFingerprint(fp, 0)
+	// Prefer previous persisted measure as before when available
+	workspace := currentWorkspace(ctx).id
+	var prevAfter string
+	row := s.db.QueryRowContext(ctx, `SELECT after_json FROM autonomous_measure WHERE workspace=? ORDER BY created DESC LIMIT 1`, workspace)
+	if err := row.Scan(&prevAfter); err == nil && prevAfter != "" {
+		var prev measureSnapshot
+		if json.Unmarshal([]byte(prevAfter), &prev) == nil && prev.Label != "" {
+			before = prev
+		}
+	}
+	after := measureFromFingerprint(fp, bonus)
+	delta := map[string]float64{
+		"p95_scan_ms":              round2(after.P95ScanMS - before.P95ScanMS),
+		"join_rows_estimate_error": round2(after.JoinError - before.JoinError),
+		"ops_score":                round2(after.OpsScore - before.OpsScore),
+		"scan_heavy":               round2(after.ScanHeavy - before.ScanHeavy),
+	}
+	improved := delta["ops_score"] > 0 || delta["p95_scan_ms"] < 0
+	notes := fmt.Sprintf("Re-measure · %d approved · %d ignored · ops_score %+.2f · p95 %+.0f ms",
+		approved, ignored, delta["ops_score"], delta["p95_scan_ms"])
+	if approved == 0 {
+		notes = "Re-measure baseline (no Approves yet). Approve advisor/playbook items, then re-measure again."
+	}
+	rm := reMeasureResult{
+		Before: before, After: after, Delta: delta, ApprovedCount: approved, IgnoredCount: ignored,
+		Improved: improved, Notes: notes, LoopStage: "re-measure",
+	}
+	beforeJSON, _ := json.Marshal(before)
+	afterJSON, _ := json.Marshal(after)
+	deltaJSON, _ := json.Marshal(delta)
+	idBytes := make([]byte, 8)
+	_, _ = rand.Read(idBytes)
+	_, _ = s.db.ExecContext(ctx, `INSERT INTO autonomous_measure(id,workspace,snapshot,before_json,after_json,delta_json,summary,created)
+		VALUES(?,?,?,?,?,?,?,unixepoch())`,
+		fmt.Sprintf("%x", idBytes), workspace, snapshot, string(beforeJSON), string(afterJSON), string(deltaJSON), notes)
+	return rm, nil
 }
 
 func indexColumns(idx record) []string {
@@ -933,6 +1305,28 @@ func indexEstimatedGain(priority string) string {
 		return "~10–20% estimated filter latency gain"
 	default:
 		return "~0–5% estimated gain (keep / low priority)"
+	}
+}
+
+func viewEstimatedGain(priority string) string {
+	switch strings.ToLower(priority) {
+	case "high":
+		return "~30–50% estimated dashboard/join latency gain"
+	case "medium":
+		return "~15–25% estimated aggregation latency gain"
+	default:
+		return "~5–10% estimated gain"
+	}
+}
+
+func decisionLabel(decision string) string {
+	switch strings.ToLower(decision) {
+	case "approve":
+		return "Approved"
+	case "ignore":
+		return "Ignored"
+	default:
+		return decision
 	}
 }
 

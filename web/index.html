@@ -1037,26 +1037,30 @@
       </section>
     <section id="panel-autonomous-ops" data-tool="health" role="tabpanel" aria-labelledby="tab-autonomous-ops" hidden>
       <h2>Autonomous DBaaS ops</h2>
-      <p class="section-guide">AI4DB control plane: ops cards with estimated gain, anomaly timeline with RCA + dry-run playbooks, and a workload fingerprint chart. Suggestions stay advisory until you Approve.</p>
+      <p class="section-guide">AI4DB control plane: fingerprint → advise → Approve/Ignore/Dry-run → re-measure. Knob, index, view, rewrite, anomaly RCA, repair playbooks, and physical design all stay advisory until you Approve.</p>
       <form id="autonomous-ops-form" class="workspace-card">
         <label>Action
           <select name="action">
+            <option value="loop">Fingerprint → advise loop</option>
             <option value="overview">Full overview</option>
-            <option value="tune">Auto knob tuning</option>
+            <option value="fingerprint">Workload fingerprint</option>
+            <option value="tune">Knob advisor</option>
             <option value="advise-indexes">Index advisor</option>
-            <option value="advise-views">Materialized view advisor</option>
+            <option value="advise-views">View advisor</option>
             <option value="cardinality">Learned cardinality</option>
             <option value="rewrite">SQL rewrite / hints</option>
             <option value="detect">Anomaly detection</option>
-            <option value="diagnose">Multi-agent root-cause</option>
-            <option value="repair">Repair suggestions</option>
-            <option value="physical-design">Continuous physical design</option>
-            <option value="fingerprint">Workload fingerprint</option>
-            <option value="history">History</option>
+            <option value="diagnose">Multi-agent RCA</option>
+            <option value="repair">Repair playbooks</option>
+            <option value="dry-run">Dry-run playbook</option>
+            <option value="physical-design">Workload physical design</option>
+            <option value="re-measure">Re-measure</option>
+            <option value="history">History / decisions</option>
           </select>
         </label>
         <label>Optional SQL / template cue <textarea name="sql" maxlength="4000" placeholder="SELECT status, SUM(total) FROM orders GROUP BY status"></textarea></label>
         <label>Metric filter <input name="metric" maxlength="80" placeholder="optional, e.g. p95_scan_ms"></label>
+        <label>Playbook id (dry-run) <input name="playbook_id" maxlength="80" placeholder="pb-index-hot-tables"></label>
         <button type="submit">Run autonomous ops</button>
       </form>
       <p id="autonomous-ops-status" role="status"></p>

@@ -11,3 +11,20 @@ dist/
 .env
 .env.*
 !.env.example
+
+# Local coding-agent instructions, settings, and evidence
+AGENTS.md
+CLAUDE.md
+GEMINI.md
+.agents/
+.codex/
+.cursor/
+.claude/
+.gemini/
+.cursorrules
+.clinerules
+.mcp.json
+/.github/agents/
+/.github/prompts/
+/.github/copilot-instructions.md
+/docs/CODEX_EVIDENCE.md

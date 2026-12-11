@@ -1,6 +1,6 @@
 .go-cache/
-database-analyzer
-database-analyzer.exe
+/database-analyzer
+/database-analyzer.exe
 __pycache__/
 .scale-demo/
 node_modules/

@@ -294,7 +294,7 @@
 
   function payload() {
     return {
-      targets: readTargets(),
+      targets: readTargets().map(target => sourceForConnector(target)),
       table: get("runner-table").value.trim(),
       key: get("runner-key").value.trim(),
       keyValue: get("runner-key-value").value,

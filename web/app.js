@@ -45,7 +45,7 @@ const tabList = get("workspace-tabs");
 const workspaceTools = get("workspace-tools");
 const toolGroups = [...workspaceTools.querySelectorAll("[data-tool-area]")];
 const workspaceTabs = [...workspaceTools.querySelectorAll('[role="tab"]')];
-const areaButtons = [...tabList.querySelectorAll("[data-workspace-area]")];
+const sidebarButtons = [...tabList.querySelectorAll("button[data-workspace-target]")];
 const mobileMenu = get("mobile-menu");
 const mobileMenuToggle = get("mobile-menu-toggle");
 const workspaceNav = get("workspace-nav");
@@ -59,7 +59,7 @@ function setSidebarCollapsed(collapsed) {
   sidebarToggle.setAttribute("aria-expanded", String(!collapsed));
   sidebarToggle.setAttribute("aria-label", label);
   sidebarToggle.title = label;
-  for (const tab of areaButtons) {
+  for (const tab of sidebarButtons) {
     if (collapsed && !compactWorkspace.matches) tab.title = tab.textContent.trim();
     else tab.removeAttribute("title");
   }
@@ -90,7 +90,8 @@ mobileMenuToggle.addEventListener("click", () => {
   if (mobileMenu.open) return;
   mobileMenu.showModal();
   mobileMenuToggle.setAttribute("aria-expanded", "true");
-  (areaButtons.find(button => button.hasAttribute("aria-current")) ?? areaButtons[0])?.focus();
+  (sidebarButtons.find(button => button.getAttribute("aria-current") === "page") ??
+    sidebarButtons.find(button => button.hasAttribute("aria-current")) ?? sidebarButtons[0])?.focus();
 });
 
 mobileMenu.addEventListener("close", () => mobileMenuToggle.setAttribute("aria-expanded", "false"));
@@ -105,8 +106,8 @@ const assistantRestore = get("assistant-restore");
 let assistantDrag;
 let suppressAssistantClick = false;
 
-function placeAssistant(left, top) {
-  const { width, height } = assistantFloat.getBoundingClientRect();
+function placeAssistant(left, top, bounds = assistantFloat.getBoundingClientRect()) {
+  const { width, height } = bounds;
   assistantFloat.classList.add("is-positioned");
   assistantFloat.style.left = Math.max(0, Math.min(left, document.documentElement.clientWidth - width)) + "px";
   assistantFloat.style.top = Math.max(0, Math.min(top, document.documentElement.clientHeight - height)) + "px";
@@ -114,9 +115,9 @@ function placeAssistant(left, top) {
 
 assistantLauncher.addEventListener("pointerdown", event => {
   if (!event.isPrimary || event.button !== 0) return;
-  const { left, top } = assistantFloat.getBoundingClientRect();
+  const bounds = assistantFloat.getBoundingClientRect();
   suppressAssistantClick = false;
-  assistantDrag = { id: event.pointerId, x: event.clientX, y: event.clientY, left, top, moved: false };
+  assistantDrag = { id: event.pointerId, x: event.clientX, y: event.clientY, bounds, moved: false };
   assistantLauncher.setPointerCapture(event.pointerId);
 });
 assistantLauncher.addEventListener("pointermove", event => {
@@ -126,7 +127,8 @@ assistantLauncher.addEventListener("pointermove", event => {
   if (!assistantDrag.moved && Math.hypot(dx, dy) < 6) return;
   assistantDrag.moved = true;
   assistantFloat.classList.add("is-dragging");
-  placeAssistant(assistantDrag.left + dx, assistantDrag.top + dy);
+  const { bounds } = assistantDrag;
+  placeAssistant(bounds.left + dx, bounds.top + dy, bounds);
 });
 for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
   assistantLauncher.addEventListener(type, event => {
@@ -137,10 +139,18 @@ for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
   });
 }
 assistantLauncher.addEventListener("click", event => {
-  if (!suppressAssistantClick || event.detail === 0) return;
-  event.preventDefault();
-  event.stopPropagation();
+  if (suppressAssistantClick && event.detail !== 0) {
+    event.preventDefault();
+    event.stopPropagation();
+    suppressAssistantClick = false;
+    return;
+  }
   suppressAssistantClick = false;
+  if (!schema && chatMode !== "help") {
+    chatMode = "help";
+    updateChatMode();
+  }
+  requestAnimationFrame(() => get("prompt").focus());
 });
 window.addEventListener("resize", () => {
   if (!assistantFloat.classList.contains("is-positioned") || !assistantFloat.getClientRects().length) return;
@@ -150,6 +160,7 @@ window.addEventListener("resize", () => {
 get("assistant-dismiss").addEventListener("click", () => {
   assistantFloat.hidden = true;
   assistantRestore.hidden = false;
+  assistantRestore.focus({ preventScroll: true });
 });
 assistantRestore.addEventListener("click", () => {
   assistantRestore.hidden = true;
@@ -166,6 +177,7 @@ const themedImages = [...document.querySelectorAll("img[data-dark-src]")].map(im
 
 function applyWorkspaceTheme(theme) {
   document.documentElement.dataset.theme = theme;
+  document.querySelector('meta[name="color-scheme"]').content = theme;
   const label = theme === "light" ? "Switch to dark mode" : "Switch to light mode";
   themeToggle.setAttribute("aria-label", label);
   themeToggle.title = label;
@@ -178,7 +190,7 @@ function applyWorkspaceTheme(theme) {
     if (image.getAttribute("src") !== source) image.setAttribute("src", source);
   }
 }
-applyWorkspaceTheme(localStorage.getItem("analyzer-theme-preference") === "dark" ? "dark" : "light");
+applyWorkspaceTheme(document.documentElement.dataset.theme);
 themeToggle.addEventListener("click", () => {
   const theme = document.documentElement.dataset.theme === "light" ? "dark" : "light";
   applyWorkspaceTheme(theme);
@@ -202,7 +214,7 @@ function renderCommands() {
     button.addEventListener("click", () => {
       commandPalette.close();
       selectWorkspaceTab(tab);
-      (tab.id === "tab-home" ? areaButtons[0] : tab).focus();
+      (tab.id === "tab-home" ? sidebarButtons[0] : tab).focus();
     });
     return button;
   }));
@@ -256,8 +268,9 @@ function selectWorkspaceTab(selected, rememberPrevious = true) {
   const area = selected.parentElement.dataset.toolArea;
   workspaceTools.hidden = area === "home";
   for (const group of toolGroups) group.hidden = group.dataset.toolArea !== area;
-  for (const button of areaButtons) {
-    if (button.dataset.workspaceArea === area) button.setAttribute("aria-current", "true");
+  for (const button of sidebarButtons) {
+    if (button.dataset.workspaceTarget === selected.id) button.setAttribute("aria-current", "page");
+    else if (button.dataset.workspaceArea === area) button.setAttribute("aria-current", "true");
     else button.removeAttribute("aria-current");
   }
   for (const tab of workspaceTabs) {
@@ -301,6 +314,13 @@ document.addEventListener("click", event => {
     const tab = get(shortcut.dataset.workspaceTarget);
     if (!tab || tab.hidden) return;
     selectWorkspaceTab(tab);
+    if (shortcut.dataset.documentEngine) {
+      const target = documentUploadForm.elements.engine;
+      if ([...target.options].some(option => option.value === shortcut.dataset.documentEngine && !option.disabled)) {
+        target.value = shortcut.dataset.documentEngine;
+        target.dispatchEvent(new Event("change"));
+      }
+    }
     if (shortcut.dataset.connectorChoice && connectors.some(item => item.id === shortcut.dataset.connectorChoice)) {
       engine.value = shortcut.dataset.connectorChoice;
       updateEngine();
@@ -342,7 +362,7 @@ function moveNavigationFocus(event, buttons, previousKey, nextKey, activate) {
 }
 
 tabList.addEventListener("keydown", event => {
-  moveNavigationFocus(event, areaButtons, "ArrowUp", "ArrowDown", false);
+  moveNavigationFocus(event, sidebarButtons, "ArrowUp", "ArrowDown", false);
 });
 
 workspaceTools.addEventListener("keydown", event => {
@@ -359,11 +379,12 @@ function node(tag, text, className) {
   return element;
 }
 
-async function post(path, payload) {
+async function post(path, payload, signal) {
   const response = await fetch(path, {
     method: "POST",
-    headers: { "Content-Type": "application/json", ...(path === "/local-workspaces" ? {} : workspaceHeaders()) },
+    headers: { "Content-Type": "application/json", ...(["/local-workspaces", "/connector-workspace"].includes(path) ? {} : workspaceHeaders()) },
     body: JSON.stringify(payload),
+    signal,
   });
   const result = await response.json();
   if (!response.ok) throw new Error(result.error);
@@ -673,15 +694,18 @@ documentUploadForm.elements.engine.addEventListener("change", () => {
   const engine = documentUploadForm.elements.engine.value;
   const local = engine === "local";
   const maria = engine === "mariadb";
+  const qdrant = engine === "qdrant";
   const namespace = documentUploadForm.elements.namespace;
-  namespace.disabled = maria || local;
-  get("document-namespace-label").hidden = maria || local;
+  namespace.disabled = maria || local || qdrant;
+  get("document-namespace-label").hidden = namespace.disabled;
+  get("document-database-label").textContent = qdrant ? "Collection" : "Database";
+  get("document-secret-label").textContent = qdrant ? "API key (optional)" : "Password";
   for (const name of ["host", "port", "database", "user", "password"]) {
     const field = documentUploadForm.elements[name];
     if (!field) continue;
-    field.disabled = local;
-    field.required = !local && name !== "password";
-    field.closest("label")?.toggleAttribute("hidden", local);
+    field.disabled = local || (qdrant && name === "user");
+    field.required = !field.disabled && name !== "password";
+    field.closest("label")?.toggleAttribute("hidden", field.disabled);
   }
   const tls = documentUploadForm.elements.tls;
   if (tls) {
@@ -689,22 +713,27 @@ documentUploadForm.elements.engine.addEventListener("change", () => {
     tls.closest("label")?.toggleAttribute("hidden", local);
   }
   const port = documentUploadForm.elements.port;
-  if (!local && port.value === (maria ? "5432" : "3306")) port.value = maria ? "3306" : "5432";
+  if (!local && ["", "5432", "3306", "6333"].includes(port.value)) port.value = qdrant ? "6333" : maria ? "3306" : "5432";
+  const fields = documentUploadForm.elements;
+  if (qdrant && !fields.database.value) fields.database.value = "dbanalyzer_documents";
+  if (!qdrant && fields.database.value === "dbanalyzer_documents") fields.database.value = "";
 });
 documentUploadForm.elements.engine.dispatchEvent(new Event("change"));
 get("document-use-current").addEventListener("click", () => {
   const status = get("document-upload-status");
   const source = reportSource;
   const maria = source?.engine === "mysql" && source.connector_id === "mariadb";
-  if (!source?.config || (!maria && source.engine !== "postgresql")) {
-    status.textContent = "Inspect a live MariaDB or PostgreSQL connection first, or enter a destination below.";
+  const qdrant = source?.engine === "qdrant";
+  if (!source?.config || (!maria && !qdrant && source.engine !== "postgresql") || (savedAi?.local_qdrant_documents && !qdrant)) {
+    status.textContent = "Inspect a supported live connection first, or enter a destination below.";
     return;
   }
   const fields = documentUploadForm.elements;
-  fields.engine.value = maria ? "mariadb" : "postgresql";
+  fields.engine.value = qdrant ? "qdrant" : maria ? "mariadb" : "postgresql";
   fields.engine.dispatchEvent(new Event("change"));
   for (const name of ["host", "port", "database", "namespace", "user", "password"]) {
-    fields[name].value = source.config[name] || (name === "namespace" ? "public" : name === "port" ? (maria ? "3306" : "5432") : "");
+    if (qdrant && name === "database") continue;
+    fields[name].value = source.config[name] || (name === "namespace" ? "public" : name === "port" ? (qdrant ? "6333" : maria ? "3306" : "5432") : "");
   }
   fields.tls.checked = source.config.tls !== false;
   status.textContent = "Connection copied. Supply a document-indexing account if the current account is read-only.";
@@ -721,17 +750,16 @@ documentUploadForm.addEventListener("submit", async event => {
   }
   const { engine, config, model } = documentDestination();
   const local = engine === "local";
+  const destination = engine === "qdrant" ? "the selected Qdrant collection" : "the selected database index";
+  const detail = local ? "Index this PDF into the local app state directory." :
+    `Create ${destination} if needed and write this PDF’s text and embeddings to it.`;
   const approved = window.AnalyzerUI?.confirmWrite
     ? await window.AnalyzerUI.confirmWrite({
       title: local ? "Confirm local document index write" : "Confirm database document index write",
-      detail: local
-        ? "Index this PDF into the local app state directory (no external database required)."
-        : "Create the document index table if needed and write this PDF’s text and embeddings to the selected database.",
+      detail,
       confirmLabel: "Index PDF",
     })
-    : window.confirm(local
-      ? "Index this PDF into the local app state directory (no external database required)?"
-      : "Create the document index table if needed and write this PDF’s text and embeddings to the selected database?");
+    : window.confirm(detail);
   if (!approved) return;
   const payload = new FormData();
   payload.set("config", JSON.stringify(config));
@@ -775,7 +803,9 @@ documentQuestionForm.addEventListener("submit", async event => {
     const payload = destination.engine === "local"
       ? { mode: "document", local_document: { ...Object.fromEntries(new FormData(documentQuestionForm)), model: destination.model } }
       : { mode: "document", document: { ...destination, ...Object.fromEntries(new FormData(documentQuestionForm)) } };
-    const result = await post("/ask", payload);
+    const result = savedAi?.local_qdrant_documents
+      ? await post("/document-question", payload.document)
+      : await post("/ask", payload);
     const excerpts = node("ul");
     for (const excerpt of result.excerpts || []) excerpts.append(node("li", `Page ${excerpt.page}: ${excerpt.text}`));
     answer.replaceChildren(node("h3", "Answer"), node("p", result.answer), node("h4", "Retrieved excerpts"), excerpts);
@@ -904,6 +934,7 @@ const localAiForm = get("local-ai-welcome-form");
 const localAiConfigure = get("local-ai-configure");
 const localAiModelField = get("local-ai-model-field");
 const localAiSetupButton = get("setup-local-ai");
+const assistantSetupLocalAI = get("assistant-setup-local-ai");
 const localAiPreference = "analyzer-local-ai-welcome-seen";
 
 async function loadAiSettings({ offerSetup = false } = {}) {
@@ -911,9 +942,25 @@ async function loadAiSettings({ offerSetup = false } = {}) {
     const settings = await getJSON("/ai-settings");
     renderAiSettings(settings);
     localAiSetupButton.hidden = !settings.local_setup_available;
-    demoAIButton.hidden = !settings.local_setup_available;
+    assistantSetupLocalAI.hidden = !settings.local_setup_available;
+    demoAIButton.hidden = !settings.local_setup_available || settings.local_qdrant_documents;
     for (const element of document.querySelectorAll("[data-local-document]")) {
-      element.hidden = !settings.local_setup_available;
+      element.hidden = !(settings.local_setup_available || settings.local_qdrant_documents) ||
+        (settings.local_qdrant_documents && Boolean(element.dataset.documentEngine) && element.dataset.documentEngine !== "qdrant");
+    }
+    if (settings.local_qdrant_documents) {
+      const fields = documentUploadForm.elements;
+      for (const option of fields.engine.options) option.disabled = option.hidden = option.value !== "qdrant";
+      if (fields.engine.value !== "qdrant") {
+        fields.engine.value = "qdrant";
+        fields.host.value = "127.0.0.1";
+        fields.tls.checked = false;
+        fields.engine.dispatchEvent(new Event("change"));
+      }
+      get("document-destination-help").textContent = "Use a local Qdrant service on port 6333 and an installed Ollama embedding model. This workspace only permits loopback Qdrant destinations.";
+    }
+    if (location.hash === "#tab-documents" && currentSectionTab.id === "tab-home") {
+      selectWorkspaceTab(get("tab-documents"), false);
     }
     const canChangeDefault = settings.can_save && !(settings.local_only && !settings.workspace);
     localAiConfigure.hidden = !canChangeDefault;
@@ -927,7 +974,15 @@ async function loadAiSettings({ offerSetup = false } = {}) {
   }
 }
 
-localAiSetupButton.addEventListener("click", () => localAiWelcome.showModal());
+for (const trigger of [localAiSetupButton, assistantSetupLocalAI]) {
+  trigger.addEventListener("click", () => {
+    localAiModelField.hidden = true;
+    localAiConfigure.setAttribute("aria-expanded", "false");
+    localAiForm.elements.model.value = "";
+    localAiWelcome.showModal();
+    if (!localAiForm.querySelector('button[type="submit"]').disabled) localAiForm.requestSubmit();
+  });
+}
 get("local-ai-skip").addEventListener("click", () => localAiWelcome.close());
 localAiWelcome.addEventListener("close", () => localStorage.setItem(localAiPreference, "1"));
 localAiConfigure.addEventListener("click", () => {
@@ -942,13 +997,13 @@ localAiForm.addEventListener("submit", async (event) => {
   const download = get("download-ollama");
   button.disabled = true;
   download.hidden = true;
-  status.textContent = "Checking Ollama. The first model download may take several minutes.";
+  status.textContent = "Starting or checking Ollama. The first model download may take several minutes.";
   try {
     const model = localAiModelField.hidden ? "" : localAiForm.elements.model.value.trim();
     const result = await post("/local-ai-setup", { model });
     if (result.needs_ollama) {
       download.hidden = false;
-      status.textContent = "Install or start Ollama on this computer, then choose Set up model again.";
+      status.textContent = "Install Ollama on this computer, then choose Set up model again.";
       return;
     }
     await loadAiSettings();
@@ -1032,13 +1087,17 @@ function updateEngine() {
   const connector = connectors.find((item) => item.id === engine.value);
   renderConnectorFields(get("connection-fields"), connector);
   const scope = get("connection-capability");
-  scope.textContent = connector?.id === "pgvector"
-    ? "Enter the PostgreSQL host, database, schema, and read-only credentials for your project. Then open Explore tables to see vector columns and indexes."
-    : connector?.mode === "metadata"
-    ? "Read-only metadata inspection. Open Explore tables to see available objects."
-    : connector?.mode === "compatible"
-      ? "Uses the " + (connector.driver === "mysql" ? "MySQL" : "PostgreSQL") + " driver. Use schema inspection and read-only queries where supported."
-      : "";
+  const hasHost = connector?.fields?.some(field => field.name === "host");
+  scope.textContent = !connector || connector.demo ? ""
+    : connector.id === "pgvector"
+    ? "Enter the PostgreSQL host, database, schema, and read-only credentials. Check readiness, inspect the catalog, then open native query tools for a read-only preview."
+    : connector.mode === "metadata"
+    ? (hasHost
+      ? "Check readiness reaches the service when this form has a host and port, then reads the catalog. After inspection, open native query tools for a read-only command preview."
+      : "Check readiness reads the catalog for this service. After inspection, open native query tools for a read-only command preview.")
+    : connector.mode === "compatible"
+      ? "Uses the " + (connector.driver === "mysql" ? "MySQL" : "PostgreSQL") + " driver for readiness, catalog inspection, and read-only SQL."
+      : "Check readiness, then inspect the catalog. SQLite, MySQL, and PostgreSQL can run read-only SQL. Other engines open a native command preview.";
   scope.hidden = !scope.textContent;
 }
 
@@ -1112,53 +1171,55 @@ function populateConnectorSelect(select) {
 
 const connectorCardDetails = {
   sqlite: { site: "https://sqlite.org/", docs: "https://sqlite.org/docs.html", logo: "/engine-sqlite.gif", description: "Open a local database file and run read-only SQL." },
-  mysql: { site: "https://www.mysql.com/", docs: "https://dev.mysql.com/doc/", logo: "/engine-mysql.png", description: "Inspect schemas, run SQL, and review updates on InnoDB." },
-  postgresql: { site: "https://www.postgresql.org/", docs: "https://www.postgresql.org/docs/", logo: "/engine-postgresql.png", description: "Inspect a schema, run SQL, and preview updates across a group." },
+  mysql: { site: "https://www.mysql.com/", docs: "https://dev.mysql.com/doc/", logo: "/engine-mysql.webp", description: "Inspect schemas, run SQL, and review updates on InnoDB." },
+  postgresql: { site: "https://www.postgresql.org/", docs: "https://www.postgresql.org/docs/", logo: "/engine-postgresql.webp", description: "Inspect a schema, run SQL, and preview updates across a group." },
   mongodb: { site: "https://www.mongodb.com/", docs: "https://www.mongodb.com/docs/manual/", logo: "/engine-mongodb.ico", description: "Browse collections, build reports, and check database health." },
-  redis: { site: "https://redis.io/", docs: "https://redis.io/docs/latest/", logo: "/engine-redis.png", description: "Scan a standalone server for keys and view their types and expiration." },
-  valkey: { site: "https://valkey.io/", docs: "https://valkey.io/topics/", logo: "/engine-valkey.png", description: "Browse key metadata and check health on a standalone server." },
-  sqlserver: { site: "https://www.microsoft.com/en-us/sql-server", docs: "https://learn.microsoft.com/sql/sql-server/", logo: "/engine-sqlserver.png", description: "List tables and views in a SQL Server schema." },
-  oracle: { site: "https://www.oracle.com/database/", docs: "https://docs.oracle.com/en/database/", logo: "/engine-oracle.png", description: "List tables and views for an Oracle service and owner." },
-  db2: { site: "https://www.ibm.com/products/db2", docs: "https://www.ibm.com/docs/en/db2", logo: "/engine-db2.png", description: "Browse a Db2 schema through a Windows ODBC data source." },
+  redis: { site: "https://redis.io/", docs: "https://redis.io/docs/latest/", logo: "/engine-redis.webp", description: "Scan a standalone server for keys and view their types and expiration." },
+  valkey: { site: "https://valkey.io/", docs: "https://valkey.io/topics/", logo: "/engine-valkey.webp", description: "Browse key metadata and check health on a standalone server." },
+  sqlserver: { site: "https://www.microsoft.com/en-us/sql-server", docs: "https://learn.microsoft.com/sql/sql-server/", logo: "/engine-sqlserver.webp", description: "List tables and views in a SQL Server schema." },
+  oracle: { site: "https://www.oracle.com/database/", docs: "https://docs.oracle.com/en/database/", logo: "/engine-oracle.webp", description: "List tables and views for an Oracle service and owner." },
+  db2: { site: "https://www.ibm.com/products/db2", docs: "https://www.ibm.com/docs/en/db2", logo: "/engine-db2.webp", description: "Browse a Db2 schema through a Windows ODBC data source." },
   dynamodb: { site: "https://aws.amazon.com/dynamodb/", docs: "https://docs.aws.amazon.com/amazondynamodb/", logo: "/engine-dynamodb.svg", description: "List tables in an AWS region using local AWS credentials." },
   firestore: { site: "https://firebase.google.com/products/firestore", docs: "https://firebase.google.com/docs/firestore", logo: "/engine-firestore.svg", description: "List top-level collections in a Firestore database." },
-  cassandra: { site: "https://cassandra.apache.org/", docs: "https://cassandra.apache.org/doc/latest/", logo: "/engine-cassandra.png", description: "Browse tables in a Cassandra keyspace through CQL." },
+  cassandra: { site: "https://cassandra.apache.org/", docs: "https://cassandra.apache.org/doc/latest/", logo: "/engine-cassandra.webp", description: "Browse tables in a Cassandra keyspace through CQL." },
   scylladb: { site: "https://www.scylladb.com/", docs: "https://docs.scylladb.com/", logo: "/engine-scylladb.svg", description: "Browse tables in a ScyllaDB keyspace through CQL." },
   hbase: { site: "https://hbase.apache.org/", docs: "https://hbase.apache.org/book.html", logo: "/engine-hbase.svg", description: "List tables through the HBase Stargate REST gateway." },
   clickhouse: { site: "https://clickhouse.com/", docs: "https://clickhouse.com/docs/", logo: "/engine-clickhouse.svg", description: "List tables and views through the ClickHouse HTTP interface." },
   snowflake: { site: "https://www.snowflake.com/", docs: "https://docs.snowflake.com/", logo: "/engine-snowflake.svg", description: "List tables and views in a schema through the SQL API." },
   bigquery: { site: "https://cloud.google.com/bigquery", docs: "https://cloud.google.com/bigquery/docs", logo: "/engine-bigquery.svg", description: "List tables and views in a BigQuery dataset." },
   redshift: { site: "https://aws.amazon.com/redshift/", docs: "https://docs.aws.amazon.com/redshift/", logo: "/engine-redshift.svg", description: "List tables and views in an Amazon Redshift schema." },
-  duckdb: { site: "https://duckdb.org/", docs: "https://duckdb.org/docs/", logo: "/engine-duckdb.png", description: "Inspect tables and views in a local file using the DuckDB CLI." },
-  neo4j: { site: "https://neo4j.com/", docs: "https://neo4j.com/docs/query-api/current/", logo: "/engine-neo4j.png", description: "List node labels through the Neo4j Query API." },
+  duckdb: { site: "https://duckdb.org/", docs: "https://duckdb.org/docs/", logo: "/engine-duckdb.webp", description: "Inspect tables and views in a local file using the DuckDB CLI." },
+  neo4j: { site: "https://neo4j.com/", docs: "https://neo4j.com/docs/query-api/current/", logo: "/engine-neo4j.webp", description: "List node labels through the Neo4j Query API." },
   arangodb: { site: "https://arangodb.com/", docs: "https://docs.arango.ai/", logo: "/engine-arangodb.svg", description: "List collections in an ArangoDB database." },
   influxdb: { site: "https://www.influxdata.com/", docs: "https://docs.influxdata.com/influxdb/v2/", logo: "/engine-influxdb.svg", description: "List buckets through the InfluxDB v2 API." },
   pinecone: { site: "https://www.pinecone.io/", docs: "https://docs.pinecone.io/", logo: "/engine-pinecone.ico", description: "List vector indexes in a Pinecone project." },
-  milvus: { site: "https://milvus.io/", docs: "https://milvus.io/docs", logo: "/engine-milvus.png", description: "List vector collections in a Milvus database." },
-  mariadb: { site: "https://mariadb.org", docs: "https://mariadb.com/docs/", logo: "/engine-mariadb.png", description: "Inspect a MariaDB schema and run read-only SQL." },
-  tidb: { site: "https://www.pingcap.com", docs: "https://docs.pingcap.com/tidb/stable/", logo: "/engine-tidb.png", description: "Inspect a TiDB schema and run read-only SQL." },
-  cockroachdb: { site: "https://www.cockroachlabs.com", docs: "https://www.cockroachlabs.com/docs/", logo: "/engine-cockroachdb.png", description: "Inspect a CockroachDB schema and run read-only SQL." },
-  yugabytedb: { site: "https://www.yugabyte.com", docs: "https://docs.yugabyte.com/", logo: "/engine-yugabytedb.png", description: "Inspect a YSQL schema and run read-only SQL." },
+  milvus: { site: "https://milvus.io/", docs: "https://milvus.io/docs", logo: "/engine-milvus.webp", description: "List vector collections in a Milvus database." },
+  mariadb: { site: "https://mariadb.org", docs: "https://mariadb.com/docs/", logo: "/engine-mariadb.webp", description: "Inspect a MariaDB schema and run read-only SQL." },
+  tidb: { site: "https://www.pingcap.com", docs: "https://docs.pingcap.com/tidb/stable/", logo: "/engine-tidb.webp", description: "Inspect a TiDB schema and run read-only SQL." },
+  cockroachdb: { site: "https://www.cockroachlabs.com", docs: "https://www.cockroachlabs.com/docs/", logo: "/engine-cockroachdb.webp", description: "Inspect a CockroachDB schema and run read-only SQL." },
+  yugabytedb: { site: "https://www.yugabyte.com", docs: "https://docs.yugabyte.com/", logo: "/engine-yugabytedb.webp", description: "Inspect a YSQL schema and run read-only SQL." },
   timescaledb: { site: "https://docs.timescale.com", docs: "https://docs.tigerdata.com/", logo: "/engine-timescaledb.ico", description: "Inspect PostgreSQL tables and query time-series data." },
-  pgvector: { site: "https://github.com/pgvector/pgvector", docs: "https://github.com/pgvector/pgvector", logo: "/engine-postgresql.png", description: "Inspect PostgreSQL tables and query vector data." },
-  couchdb: { site: "https://couchdb.apache.org", docs: "https://docs.couchdb.org/", logo: "/engine-couchdb.png", description: "List CouchDB databases through its HTTP API." },
+  pgvector: { site: "https://github.com/pgvector/pgvector", docs: "https://github.com/pgvector/pgvector", logo: "/engine-postgresql.webp", description: "Inspect PostgreSQL tables and query vector data." },
+  couchdb: { site: "https://couchdb.apache.org", docs: "https://docs.couchdb.org/", logo: "/engine-couchdb.webp", description: "List CouchDB databases through its HTTP API." },
   couchbase: { site: "https://www.couchbase.com", docs: "https://docs.couchbase.com/", logo: "/engine-couchbase.svg", description: "List buckets through the Couchbase management API." },
-  elasticsearch: { site: "https://www.elastic.co/elasticsearch", docs: "https://www.elastic.co/docs/", logo: "/engine-elasticsearch.png", description: "List Elasticsearch indices through its HTTP API." },
+  elasticsearch: { site: "https://www.elastic.co/elasticsearch", docs: "https://www.elastic.co/docs/", logo: "/engine-elasticsearch.webp", description: "List Elasticsearch indices through its HTTP API." },
   opensearch: { site: "https://opensearch.org", docs: "https://docs.opensearch.org/", logo: "/engine-opensearch.webp", description: "List OpenSearch indices through its HTTP API." },
-  qdrant: { site: "https://qdrant.tech", docs: "https://qdrant.tech/documentation/", logo: "/engine-qdrant.png", description: "List Qdrant collections through its HTTP API." },
+  qdrant: { site: "https://qdrant.tech", docs: "https://qdrant.tech/documentation/", logo: "/engine-qdrant.webp", description: "List Qdrant collections through its HTTP API." },
   chroma: { site: "https://www.trychroma.com/", docs: "https://api.trychroma.com/docs/", description: "Browse collections in a Chroma tenant and database." },
   turbopuffer: { site: "https://turbopuffer.com/", docs: "https://turbopuffer.com/docs/namespaces", description: "Browse vector namespaces in a Turbopuffer region." },
   weaviate: { site: "https://weaviate.io", docs: "https://docs.weaviate.io/weaviate", logo: "/engine-weaviate.ico", description: "Inspect Weaviate collections through its HTTP API." },
   prometheus: { site: "https://prometheus.io", docs: "https://prometheus.io/docs/", logo: "/engine-prometheus.svg", description: "List Prometheus metric names through its HTTP API." },
 };
 
-function renderConnectorCards() {
+function renderConnectorCards(items) {
   const cards = get("database-cards");
-  const catalog = connectors.filter(connector => Object.hasOwn(connectorCardDetails, connector.id));
+  const available = new Set(connectors.map(connector => connector.id));
+  const catalog = items.filter(connector => Object.hasOwn(connectorCardDetails, connector.id));
   cards.replaceChildren();
   if (!catalog.length) cards.append(node("p", "No supported databases are available."));
   for (const [category, items] of connectorGroups(catalog)) {
     const group = node("details", undefined, "database-group");
+    group.open = true;
     group.dataset.category = category;
     const summary = node("summary", undefined, "database-group-summary");
     summary.append(node("span", category), node("span", `${items.length} ${items.length === 1 ? "database" : "databases"}`, "database-group-count"));
@@ -1188,20 +1249,53 @@ function renderConnectorCards() {
       docs.target = "_blank";
       docs.rel = "noopener noreferrer";
       docs.setAttribute("aria-label", connector.label + " documentation");
-      const configure = node("button", "Set up connection");
-      configure.type = "button";
-      configure.dataset.workspaceTarget = "tab-connection";
-      configure.dataset.connectorChoice = connector.id;
-      configure.setAttribute("aria-label", "Set up " + connector.label + " connection");
       const actions = node("div");
       actions.className = "engine-actions";
-      actions.append(docs, configure);
+      const configure = node("a", "Open connection workspace", "engine-connect-link");
+      configure.href = "/connectors/open?connector=" + encodeURIComponent(connector.id);
+      configure.setAttribute("aria-label", "Open " + connector.label + " connection workspace");
+      actions.append(configure);
+      actions.append(docs);
+      const documentEngine = connector.id === "pgvector" ? "postgresql" : connector.id;
+      if (["qdrant", "postgresql", "mariadb"].includes(documentEngine)) {
+        const upload = node("button", "Upload PDF");
+        upload.type = "button";
+        upload.dataset.workspaceTarget = "tab-documents";
+        upload.dataset.workspaceFocus = "document-pdf";
+        upload.dataset.documentEngine = documentEngine;
+        upload.dataset.localDocument = "";
+        upload.hidden = savedAi?.local_qdrant_documents ? documentEngine !== "qdrant" : !savedAi?.local_setup_available;
+        upload.setAttribute("aria-label", "Upload PDF to " + connector.label);
+        actions.append(upload);
+      }
       const titleRow = node("div", undefined, "engine-title-row");
       titleRow.append(node("h5", connector.label));
       if (window.AnalyzerUI?.maturityBadge) titleRow.append(window.AnalyzerUI.maturityBadge(connector, node));
       else if (mode) titleRow.append(node("small", mode, "engine-capability"));
       card.append(titleRow);
-      card.append(node("p", details.description), actions);
+      card.append(node("p", details.description));
+      if (connector.ai) {
+        const capability = connector.ai;
+        const runsQueries = ["full", "dialect"].includes(capability.nl_analytics) &&
+          ["sql", "mongodb"].includes(capability.query_language);
+        const nativeSummary = ["redis", "valkey", "elasticsearch", "opensearch"].includes(connector.id);
+        const aiLabel = runsQueries ? "AI query planning and analysis" :
+          nativeSummary ? "Catalog Q&A and native preview summaries" : "AI catalog Q&A after inspection";
+        card.append(node("p", aiLabel, "scale-note"));
+      }
+      card.append(actions);
+      if (!available.has(connector.id)) {
+        const preview = node("details", undefined, "engine-connection-preview");
+        const summary = node("summary", "View connection form");
+        summary.setAttribute("aria-label", "View " + connector.label + " connection form");
+        const fields = node("fieldset");
+        fields.disabled = true;
+        const legend = node("legend", connector.label + " connection settings");
+        renderConnectorFields(fields, connector);
+        fields.prepend(legend);
+        preview.append(summary, node("p", "Live credentials are entered in the connector’s local workspace.", "scale-note"), fields);
+        card.append(preview);
+      }
       grid.append(card);
     }
     cards.append(group);
@@ -1214,21 +1308,61 @@ async function loadConnectors() {
     if (!response.ok) throw new Error("Could not load database connectors.");
     connectors = await response.json();
     populateConnectorSelect(engine);
-    renderConnectorCards();
+    try {
+      renderConnectorCards(await getJSON("/connectors?view=catalog"));
+    } catch {
+      get("database-cards").textContent = "Could not load the database connector catalog.";
+    }
     document.dispatchEvent(new Event("database-connectors-ready"));
     engine.disabled = false;
     updateEngine();
+    const destination = new URLSearchParams(location.search);
+    const requested = destination.get("connector");
+    if (requested) {
+      selectWorkspaceTab(get("tab-connection"), false);
+      if (!connectors.some(item => item.id === requested)) {
+        get("connection-status").textContent = "This deployment offers built-in demo sources. Open Database Analyzer locally to set up this live connector.";
+        return;
+      }
+      const workspace = await post("/connector-workspace", { connector: requested });
+      sessionStorage.setItem("analyzer-active-workspace", workspace.id);
+      sessionStorage.removeItem("analyzer-open-workspace-overview");
+      location.replace(workspace.redirect_url);
+      return;
+    }
     const snapshot = localStorage.getItem(workspaceStorageKey("analyzer-snapshot"));
+    const configured = destination.get("connection-engine");
+    if (!snapshot && configured && connectors.some(item => item.id === configured)) {
+      engine.value = configured;
+      updateEngine();
+      connection.querySelector('button[type="submit"]').disabled = false;
+      get("connection-status").textContent = "Enter connection settings and run a readiness check or inspect the database.";
+      return;
+    }
     if (snapshot) {
       try {
-        const previous = await getJSON(`/catalogs/${encodeURIComponent(snapshot)}`);
+        let saved;
+        try {
+          saved = (await getJSON("/workspace-databases")).find((item) => item.snapshot_id === snapshot);
+        } catch {
+          saved = undefined;
+        }
+        if (saved) {
+          await restoreWorkspaceDatabase(saved.source);
+          connection.querySelector("button").disabled = false;
+          return;
+        }
+        let previous = await getJSON(`/catalogs/${encodeURIComponent(snapshot)}`);
         const demoAvailable = connectors.some((item) => item.id === previous.demo_id);
         const source = demoAvailable ? { engine: previous.demo_id, config: {} } : null;
         engine.value = demoAvailable ? previous.demo_id : previous.connector_id ?? previous.engine;
         updateEngine();
-        if (source && !previous.source_id) {
-          await loadSchema(source);
-          return;
+        if (source) {
+          try {
+            previous = await post("/inspect", source);
+          } catch {
+            // Keep the saved example available when the server cannot refresh it.
+          }
         }
         applySchema(previous, source);
         connection.querySelector("button").disabled = false;
@@ -1446,6 +1580,18 @@ function showObject(object) {
   get("object-title").textContent = object.name;
   const details = get("object-details");
   details.replaceChildren();
+  if (object.kind === "table" || object.kind === "collection") {
+    const ask = node("button", "Ask about " + object.name);
+    ask.type = "button";
+    ask.addEventListener("click", () => {
+      chatMode = "schema";
+      currentChatThread().draft = `What fields and relationships should I know about in ${object.name}?`;
+      updateChatMode();
+      selectWorkspaceTab(get("tab-chat"));
+      get("prompt").focus();
+    });
+    details.append(ask);
+  }
   const hybridSearch = relationalVectorPanel(object);
   if (hybridSearch) details.append(hybridSearch);
   if (schema?.snapshot_id) {
@@ -1624,6 +1770,41 @@ function renderTree() {
   if (!objects.length) tree.append(node("p", "No matching schema objects."));
 }
 
+async function showBoundedSample(config) {
+  const box = get("connection-sample");
+  const object = schema?.objects?.[0]?.name;
+  if (!box || !object || !schema?.snapshot_id) {
+    if (box) box.hidden = true;
+    return;
+  }
+  const snapshot = schema.snapshot_id;
+  box.hidden = false;
+  box.replaceChildren(node("h3", "Capped read"), node("p", "Reading up to 10 rows from " + object + "…"));
+  try {
+    const sample = await post("/bounded-read", { ...config, snapshot_id: snapshot, object, limit: 10 });
+    if (schema?.snapshot_id !== snapshot) return;
+    box.replaceChildren(node("h3", `${sample.language} · ${object}`), node("p", sample.note || sample.status), node("pre", sample.command));
+    if (sample.rows?.length) box.append(sampleTable(sample.headers, sample.rows));
+  } catch (error) {
+    box.replaceChildren(node("p", error.message));
+  }
+}
+
+function sampleTable(headers, rows) {
+  const table = node("table");
+  const head = node("tr");
+  for (const header of headers || []) head.append(node("th", String(header)));
+  table.append(head);
+  for (const row of rows) {
+    const line = node("tr");
+    for (const cell of row) line.append(node("td", cell == null ? "" : String(cell)));
+    table.append(line);
+  }
+  const wrap = node("div", undefined, "table-wrap");
+  wrap.append(table);
+  return wrap;
+}
+
 async function loadSchema(config) {
   config = sourceForConnector(config);
   const button = connection.querySelector("button");
@@ -1631,6 +1812,7 @@ async function loadSchema(config) {
   get("connection-status").textContent = "Reading schema…";
   try {
     applySchema(await post("/inspect", config), config);
+    void showBoundedSample(config);
   } catch (error) {
     get("connection-status").textContent = error.message;
   } finally {
@@ -1693,13 +1875,11 @@ function applySchema(catalog, source) {
   get("home-source").textContent = get("source").textContent;
   get("home-object-count").textContent = `${new Intl.NumberFormat().format(schema.objects.length)} ${schema.objects.length === 1 ? "object" : "objects"}`;
   get("home-schema-summary").hidden = false;
-  updateChatMode();
   get("search").value = "";
   get("vector-objects-only").checked = false;
   get("vector-filter").hidden = (schema.engine !== "postgresql" && schema.connector_id !== "mariadb") ||
     !schema.objects.some(object => object.fields.some(field => vectorType(field.type)) || vectorIndexes(object).length > 0);
-  get("search").disabled = get("export").disabled = get("prompt").disabled =
-    question.querySelector("button").disabled = false;
+  get("search").disabled = get("export").disabled = false;
   get("object-title").textContent = "Schema details";
   get("object-details").replaceChildren(node("p", "Select a schema object to inspect its fields and indexes."));
   updateSchemaSearch();
@@ -1710,6 +1890,74 @@ function applySchema(catalog, source) {
     ? `Loaded ${schema.objects.length} schema objects.`
     : `Restored ${schema.objects.length} schema objects. Reconnect to run data reports.`;
   restoreAnalysis(schema.snapshot_id);
+  void loadWorkspaceDatabases();
+}
+
+let workspaceDatabaseRequest = 0;
+
+async function loadWorkspaceDatabases() {
+  const list = get("workspace-databases-list");
+  const status = get("workspace-databases-status");
+  if (!list || !status) return;
+  const request = ++workspaceDatabaseRequest;
+  try {
+    const rows = await getJSON("/workspace-databases");
+    if (request !== workspaceDatabaseRequest) return;
+    list.replaceChildren();
+    if (!rows.length) {
+      status.textContent = "Inspect a database to keep it here. Opening one leaves the others in the list.";
+      return;
+    }
+    status.textContent = rows.length === 1
+      ? "1 database in this workspace. A question can use it."
+      : `${rows.length} databases in this workspace. A question can use every one.`;
+    for (const item of rows) {
+      const card = node("div", undefined, "report-actions");
+      const openNow = item.snapshot_id && item.snapshot_id === schema?.snapshot_id;
+      const button = node("button", openNow ? "In use" : "Open");
+      button.type = "button";
+      button.disabled = openNow;
+      button.addEventListener("click", () => restoreWorkspaceDatabase(item.source).catch((error) => {
+        status.textContent = error.message;
+        button.disabled = false;
+      }));
+      const label = item.label || item.database || item.engine;
+      const detail = [item.engine, item.database].filter((part) => part && part !== label).join(" · ");
+      card.append(node("strong", label));
+      if (detail) card.append(document.createTextNode(" · " + detail + " "));
+      else card.append(document.createTextNode(" "));
+      card.append(button);
+      list.append(card);
+    }
+  } catch (error) {
+    if (request === workspaceDatabaseRequest) status.textContent = error.message;
+  }
+}
+
+async function restoreWorkspaceDatabase(sourceId) {
+  const opened = await post("/workspace-databases/open", { source: sourceId });
+  const catalog = await getJSON(`/catalogs/${encodeURIComponent(opened.snapshot_id)}`);
+  const source = { engine: opened.engine, connector_id: opened.connector_id, config: opened.config || {} };
+  showSavedConnection(source);
+  applySchema(catalog, source);
+}
+
+function showSavedConnection(source) {
+  const id = source.connector_id || source.engine;
+  if ([...engine.options].some((option) => option.value === id)) {
+    engine.value = id;
+    updateEngine();
+  }
+  const config = source.config || {};
+  for (const field of get("connection-fields").querySelectorAll("input")) {
+    if (field.type === "password") {
+      field.value = "";
+      continue;
+    }
+    if (config[field.name] == null) continue;
+    if (field.type === "checkbox") field.checked = Boolean(config[field.name]);
+    else field.value = String(config[field.name]);
+  }
 }
 
 function readConnectionForm() {
@@ -1788,6 +2036,7 @@ function currentChatThread() {
 }
 
 function resetChatThreads() {
+  for (const thread of chatThreads.values()) thread.controller?.abort();
   chatThreads.clear();
   updateChatMode();
 }
@@ -1796,7 +2045,11 @@ function renderChatThread() {
   const thread = currentChatThread();
   const prompt = get("prompt");
   prompt.value = thread.draft;
-  prompt.disabled = question.querySelector("button").disabled = (!schema && chatMode !== "help") || thread.pending;
+  prompt.disabled = get("assistant-send").disabled = (!schema && chatMode !== "help") || thread.pending;
+  get("assistant-stop").hidden = !thread.pending;
+  get("assistant-new-chat").disabled = !thread.pending && !thread.messages.length && !thread.draft && !thread.status;
+  get("assistant-source").textContent = chatMode === "help" ? "Product help" :
+    schema ? (schema.demo?.label ?? schema.database ?? schema.engine) : "Inspect a database to ask about its data.";
   for (const starter of get("chat-starters").children) starter.disabled = prompt.disabled;
   get("chat-status").textContent = thread.status;
   get("messages").replaceChildren(...thread.messages.map(({ speaker, content, used, evidence, plan, rowsExamined, snapshot, cacheMatch, matchedQuestion, glossary }) => {
@@ -1804,6 +2057,19 @@ function renderChatThread() {
     item.append(node("strong", speaker), document.createTextNode(content));
     if (matchedQuestion) item.append(node("small", `${cacheMatch === "semantic" ? "Semantic cache hit" : "Exact FAQ match"} · ${matchedQuestion}`, "schema-used"));
     if (speaker !== "You") {
+      if (navigator.clipboard?.writeText) {
+        const copy = node("button", "Copy answer");
+        copy.type = "button";
+        copy.addEventListener("click", async () => {
+          try {
+            await navigator.clipboard.writeText(content);
+            get("chat-status").textContent = "Answer copied.";
+          } catch {
+            get("chat-status").textContent = "Copy failed. Select the answer text to copy it.";
+          }
+        });
+        item.append(copy);
+      }
       const trustLines = [];
       if (evidence?.limited) trustLines.push("Result preview is partial — the assistant saw a bounded row set.");
       if (plan && !evidence) trustLines.push("A structured plan was returned without tabular evidence.");
@@ -1888,7 +2154,7 @@ function updateChatMode() {
   const prompt = get("prompt");
   prompt.placeholder = "Ask a question or choose a starter above";
   prompt.maxLength = chatMode === "help" ? 320 : draft || chatMode === "data" ? 2000 : 4000;
-  question.querySelector("button").textContent = draft ? "Draft" : chatMode === "data" ? "Analyze data" : "Ask";
+  get("assistant-send").textContent = draft ? "Draft" : chatMode === "data" ? "Analyze data" : "Ask";
   get("chat-starters").replaceChildren(...starters.map((text) => {
     const button = node("button", text);
     button.type = "button";
@@ -1914,7 +2180,22 @@ for (const section of chatSections) {
   });
   get("chat-sections").append(button);
 }
-get("prompt").addEventListener("input", (event) => { currentChatThread().draft = event.target.value; });
+get("prompt").addEventListener("input", (event) => {
+  currentChatThread().draft = event.target.value;
+  get("assistant-new-chat").disabled = !event.target.value && !currentChatThread().messages.length && !currentChatThread().status;
+});
+get("prompt").addEventListener("keydown", (event) => {
+  if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey) || event.isComposing) return;
+  event.preventDefault();
+  question.requestSubmit(get("assistant-send"));
+});
+get("assistant-stop").addEventListener("click", () => currentChatThread().controller?.abort());
+get("assistant-new-chat").addEventListener("click", () => {
+  currentChatThread().controller?.abort();
+  chatThreads.delete(chatMode);
+  renderChatThread();
+  get("prompt").focus();
+});
 updateChatMode();
 
 async function showAnalysisJob(initial, snapshot) {
@@ -2077,6 +2358,8 @@ question.addEventListener("submit", async (event) => {
     return;
   }
   thread.pending = true;
+  const controller = new AbortController();
+  thread.controller = controller;
   thread.status = "Preparing an answer…";
   renderChatThread();
   try {
@@ -2086,16 +2369,18 @@ question.addEventListener("submit", async (event) => {
     };
     const endpoint = mode === "help" ? "/product-help" : mode === "data" ? "/ask" : "/chat";
     const { answer, used_objects: used, local, evidence, evidence_plan: plan, rows_examined: rowsExamined,
-      cache_match: cacheMatch, matched_question: matchedQuestion, glossary } = await post(endpoint, mode === "data" ? { mode, data: request } : request);
+      cache_match: cacheMatch, matched_question: matchedQuestion, glossary } = await post(endpoint, mode === "data" ? { mode, data: request } : request, controller.signal);
+    if (controller.signal.aborted) throw controller.signal.reason;
     const label = local ? "Catalog facts" : chatSections.find((section) => section.id === mode).label;
     thread.messages.push({ role: "user", speaker: "You", content: value },
       { role: "assistant", speaker: label, content: answer, used, evidence, plan, rowsExamined, snapshot: request.snapshot_id, cacheMatch, matchedQuestion, glossary });
     thread.draft = "";
     thread.status = "";
   } catch (error) {
-    thread.status = error.message;
+    thread.status = controller.signal.aborted ? "Stopped waiting. Your draft is ready to retry." : error.message;
   } finally {
     thread.pending = false;
+    thread.controller = undefined;
     if (chatMode === mode && chatThreads.get(mode) === thread) {
       renderChatThread();
       if (!get("panel-chat").hidden) prompt.focus();
@@ -2166,6 +2451,19 @@ memoryCancel.addEventListener("click", resetMemoryForm);
 
 loadAiSettings({ offerSetup: true });
 loadConnectors();
+const homeSectionMenu = get("home-section-menu");
+homeSectionMenu.addEventListener("click", (event) => {
+  const link = event.target.closest("a[href^='#']");
+  if (!link || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  const target = get(link.hash.slice(1));
+  if (!target) return;
+  if (target instanceof HTMLDetailsElement) target.open = true;
+  homeSectionMenu.open = false;
+  const focusTarget = target.matches("details") ? target.querySelector("summary") : target;
+  if (!focusTarget.matches("summary") && !focusTarget.hasAttribute("tabindex")) focusTarget.tabIndex = -1;
+  focusTarget.focus({ preventScroll: true });
+});
+if (location.hash.startsWith("#tab-")) selectWorkspaceTab(get(location.hash.slice(1)), false);
 restoreExport();
 
 const contextForm = get("context-form");
@@ -2265,14 +2563,15 @@ async function loadLocalWorkspaces(preferredProfile = "") {
   try {
     const directory = await request;
     if (workspaceDirectoryRequest !== request) return;
-    if (directory.managed && !directory.workspaces.some(workspace => workspace.id === activeLocalWorkspace)) {
+    if (directory.managed && !directory.workspaces.some(workspace => workspace.id === activeLocalWorkspace) &&
+        !new URLSearchParams(location.search).has("connector")) {
       openLocalWorkspace(directory.default_workspace);
       return;
     }
     localProfileForm.hidden = localWorkspaceForm.hidden = Boolean(directory.managed);
     get("workspace-access-guide").textContent = directory.managed
       ? "Choose from the workspaces assigned to this account."
-      : "Create a local profile to record who created a workspace. Each workspace has its own AI settings and database context.";
+      : "Create a local profile to record who created a workspace. Each workspace has its own AI settings and its own list of databases.";
     const owners = new Map(directory.profiles.map(profile => [profile.id, profile.name]));
     const option = (value, name) => {
       const entry = node("option", name);
@@ -2292,10 +2591,13 @@ async function loadLocalWorkspaces(preferredProfile = "") {
     get("local-workspace-owner").textContent = directory.managed ? "Access is managed by the server operator."
       : active ? "Created by " + owners.get(active.owner_id) : "Default workspace uses the application-wide AI settings.";
     get("ai-workspace-scope").textContent = active ? "AI settings for " + active.name : "Application-wide AI settings · Default workspace";
-    for (const id of ["console-workspace", "header-workspace-name", "home-workspace"]) {
+    for (const id of ["console-workspace", "home-workspace"]) {
       get(id).textContent = active?.name ?? "Default workspace";
     }
-    if (activeLocalWorkspace && !active) openLocalWorkspace("");
+    const shortcut = get("active-workspace-shortcut");
+    shortcut.title = `Open Workspaces · ${active?.name ?? "Default workspace"}`;
+    shortcut.setAttribute("aria-label", shortcut.title);
+    if (activeLocalWorkspace && !active && !new URLSearchParams(location.search).has("connector")) openLocalWorkspace("");
   } catch (error) {
     if (workspaceDirectoryRequest === request) localWorkspaceStatus.textContent = error.message;
   }
@@ -2304,7 +2606,7 @@ async function loadLocalWorkspaces(preferredProfile = "") {
 function openLocalWorkspace(id) {
   sessionStorage.setItem("analyzer-active-workspace", id);
   sessionStorage.setItem("analyzer-open-workspace-overview", "1");
-  window.location.reload();
+  window.location.assign("/app");
 }
 
 localWorkspacePicker.addEventListener("change", () => openLocalWorkspace(localWorkspacePicker.value));

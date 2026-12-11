@@ -3,7 +3,7 @@ services:
     name: database-analyzer
     runtime: go
     plan: free
-    buildCommand: go build -trimpath -o database-analyzer .
+    buildCommand: go build -trimpath -o database-analyzer ./cmd/database-analyzer
     startCommand: ./database-analyzer
     envVars:
       - key: CGO_ENABLED

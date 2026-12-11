@@ -1,9 +1,12 @@
 <!doctype html>
-<html lang="en" data-theme="light">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8">
+  <meta name="color-scheme" content="dark">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Database Analyzer</title>
+  <script src="/login-theme.js"></script>
+  <link rel="stylesheet" href="/theme.css">
   <link rel="stylesheet" href="/style.css">
   <link rel="icon" type="image/png" sizes="192x192" href="/app-icon-192.png">
   <link rel="manifest" href="/app.webmanifest">
@@ -11,7 +14,6 @@
   <meta name="theme-color" content="#202532">
   <script src="/pwa.js" defer></script>
   <script src="/ui-helpers.js" defer></script>
-  <script src="/features.js" defer></script>
   <script src="/reports.js" defer></script>
   <script src="/health.js" defer></script>
   <script src="/dashboard.js" defer></script>
@@ -20,6 +22,7 @@
   <script src="/quality.js" defer></script>
   <script src="/business.js" defer></script>
   <script src="/app.js" defer></script>
+  <script src="/features.js" defer></script>
   <script src="/demo-checks.js" defer></script>
   <script src="/sharing.js" defer></script>
   <script src="/runner.js" defer></script>
@@ -34,11 +37,25 @@
     <button type="button" id="mobile-menu-toggle" aria-controls="mobile-menu" aria-expanded="false"><span class="menu-lines" aria-hidden="true"></span><span>Menu</span></button>
     <span id="source">No schema loaded</span>
     <div class="header-tools">
-      <button id="active-workspace-shortcut" type="button" data-workspace-target="tab-local-workspaces" title="Switch workspace"><span id="header-workspace-name">Default workspace</span><span class="header-chevron" aria-hidden="true"></span></button>
-      <button id="open-command-palette" type="button" aria-label="Open command palette"><span class="header-search-icon" aria-hidden="true"></span><span>Search</span><kbd>Ctrl K</kbd></button>
-      <button id="open-notifications" type="button" aria-label="Notifications" aria-haspopup="dialog"><span class="notification-bell" aria-hidden="true"></span><span class="notification-label">Notifications</span><span id="notification-count" hidden aria-hidden="true"></span></button>
-      <button id="download-app" type="button" aria-label="Download app" title="Download app"><span aria-hidden="true">↓</span><span class="download-app-label">Download app</span></button>
-      <a id="header-account" href="/login">Account</a>
+      <button id="active-workspace-shortcut" type="button" data-workspace-target="tab-local-workspaces" aria-label="Open Workspaces · Default workspace" title="Open Workspaces · Default workspace">
+        <svg class="header-action-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M3 10h18"/></svg>
+      </button>
+      <button id="open-command-palette" type="button" aria-label="Search" title="Search · Ctrl K" aria-keyshortcuts="Control+K Meta+K">
+        <svg class="header-action-icon" aria-hidden="true" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4 4"/></svg>
+      </button>
+      <button id="open-notifications" type="button" aria-label="Notifications" title="Notifications" aria-haspopup="dialog">
+        <svg class="header-action-icon notification-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M18 9a6 6 0 0 0-12 0c0 4-1 5-2 7h16c-1-2-2-3-2-7m-8 10a2 2 0 0 0 4 0"/></svg>
+        <span id="notification-count" hidden aria-hidden="true"></span>
+      </button>
+      <button id="download-app" type="button" aria-label="Download app" title="Download app">
+        <svg class="header-action-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
+      </button>
+      <a id="header-account" href="/login" aria-label="Account" title="Account">
+        <svg class="header-action-icon" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5"/><path d="M4.5 20v-2c0-2 2-3.5 4-3.5h7c2 0 4 1.5 4 3.5v2"/></svg>
+      </a>
+      <a id="header-manual" href="/manual" aria-label="Manual" title="Manual">
+        <svg class="header-action-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 6c-2-2-6-2.5-9-1v14c3-1.5 7-1 9 1 2-2 6-2.5 9-1V5c-3-1.5-7-1-9 1Zm0 0v14"/></svg>
+      </a>
       <button id="theme-toggle" type="button" aria-label="Switch to dark mode" title="Switch to dark mode">
         <svg class="theme-moon" aria-hidden="true" viewBox="0 0 24 24"><path d="M20.9 13.3A9 9 0 0 1 10.7 3.1 9 9 0 1 0 20.9 13.3Z"/></svg>
         <svg class="theme-sun" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4m0-14.2-1.4 1.4M6.3 17.7l-1.4 1.4"/></svg>
@@ -57,7 +74,7 @@
   </dialog>
   <dialog id="local-ai-welcome" aria-labelledby="local-ai-welcome-title">
     <h2 id="local-ai-welcome-title">Set up local AI</h2>
-    <p>Use Ollama to ask questions about your database. Setup checks for the model and downloads it if needed.</p>
+    <p>Setup starts installed Ollama if needed, downloads the selected model, and activates it for your workspace.</p>
     <form id="local-ai-welcome-form">
       <label id="local-ai-model-field" hidden>Ollama model ID
         <input name="model" maxlength="150" placeholder="Leave blank to use the default">
@@ -72,10 +89,23 @@
     </form>
   </dialog>
   <dialog id="notification-inbox" aria-labelledby="notification-title">
-    <div class="heading"><h2 id="notification-title">Notifications</h2><form method="dialog"><button>Close</button></form></div>
-    <div class="report-actions"><button id="notification-mark-read" type="button" disabled>Mark all as read</button></div>
+    <div class="heading"><h2 id="notification-title">Notifications</h2><form method="dialog"><button type="submit">Close</button></form></div>
+    <div class="report-actions">
+      <button id="notification-mark-read" type="button" disabled>Mark all as read</button>
+      <button id="notification-clear" type="button" disabled>Clear notifications</button>
+    </div>
     <p id="notification-status" role="status">Loading notifications…</p>
     <ol id="notification-list"></ol>
+    <section class="notification-integrations" aria-labelledby="notification-integrations-title">
+      <h3 id="notification-integrations-title">Advanced integrations</h3>
+      <p>Investigate an alert or review the underlying health data.</p>
+      <div class="report-actions">
+        <button type="button" data-workspace-target="tab-analysis">Health and analysis</button>
+        <button type="button" data-workspace-target="tab-investigation">Guided investigation</button>
+        <button type="button" data-workspace-target="tab-autonomous-ops">Autonomous operations</button>
+        <button type="button" data-workspace-target="tab-home" data-workspace-focus="home-advanced-ai-title">All AI integrations</button>
+      </div>
+    </section>
   </dialog>
   <dialog id="command-palette" aria-labelledby="command-palette-title">
     <div class="heading"><h2 id="command-palette-title">Go to section</h2><form method="dialog"><button>Close</button></form></div>
@@ -106,7 +136,9 @@
         <img class="database-emblem" src="/app-icon-192.png" width="192" height="192" alt="">
       </button>
       <h1>Database Analyzer</h1>
-      <button id="sidebar-toggle" type="button" aria-controls="workspace-nav" aria-expanded="true" aria-label="Collapse sidebar" title="Collapse sidebar"><span aria-hidden="true"></span></button>
+      <button id="sidebar-toggle" type="button" aria-controls="workspace-nav" aria-expanded="true" aria-label="Collapse sidebar" title="Collapse sidebar">
+        <svg aria-hidden="true" viewBox="0 0 16 16"><path d="m9.5 4-4 4 4 4"/></svg>
+      </button>
     </div>
   <nav class="workspace-nav" id="workspace-nav" aria-label="Workspace areas">
     <div id="workspace-tabs">
@@ -116,6 +148,12 @@
       <button type="button" data-workspace-area="operations" data-workspace-target="tab-analysis" data-tool="health">Operations</button>
       <button type="button" data-workspace-area="assistant" data-workspace-target="tab-chat" data-tool="ai">AI tools</button>
       <button type="button" data-workspace-area="settings" data-workspace-target="tab-local-workspaces" data-tool="workspace">Settings</button>
+      <span class="nav-caption">Quick access</span>
+      <button type="button" data-workspace-shortcut data-workspace-target="tab-scale" data-tool="health">Test runs</button>
+      <button type="button" data-workspace-shortcut data-workspace-target="tab-schema" data-tool="schema">Explore tables</button>
+      <button type="button" data-workspace-shortcut data-workspace-target="tab-runner" data-tool="sql">Database Runner</button>
+      <button type="button" data-workspace-shortcut data-workspace-target="tab-dashboards" data-tool="reports">Dashboards</button>
+      <button type="button" data-workspace-shortcut data-workspace-target="tab-quality" data-tool="health">Data quality</button>
     </div>
   </nav>
   </div>
@@ -169,23 +207,131 @@
     </nav>
     <p id="health-notice" role="status" hidden></p>
     <section id="panel-home" role="tabpanel" aria-labelledby="tab-home">
-      <div class="product-hero">
+      <details id="home-section-menu" class="home-section-menu">
+        <summary>
+          <svg class="home-menu-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/></svg>
+          <span>Jump to a Home section</span>
+        </summary>
+        <nav aria-label="Home sections">
+          <div><h2>Get started</h2>
+            <a href="#home-first-run-title">Five-minute first run</a>
+            <a href="#product-databases-title">Databases by maturity</a>
+            <a href="#home-analytics-title">Workspace tools</a>
+            <a href="#home-how-it-works-title">How it works</a>
+          </div>
+          <div><h2>AI integrations</h2>
+            <a href="#home-advanced-ai-title">Advanced AI integrations</a>
+            <a href="#home-ai4db-db4ai-title">AI4DB and DB4AI</a>
+            <a href="#home-nl-analytics-title">Natural language analytics</a>
+            <a href="#home-retrieval-ai-title">Retrieval and memory</a>
+          </div>
+          <div><h2>Operations</h2>
+            <a href="#home-data-dba-agents-title">Data and DBA agents</a>
+            <a href="#home-autonomous-ops-title">Autonomous operations</a>
+            <a href="#home-optimization-title">Optimization</a>
+            <a href="#home-scale-summary-title">Scale results</a>
+          </div>
+          <div><h2>Guides and security</h2>
+            <a href="#home-security-title">Security and data handling</a>
+            <a href="#home-role-guides">Guides by role</a>
+            <a href="#product-workflow-title">Workspace workflow</a>
+            <a href="#home-tool-guides">Step-by-step tool guides</a>
+          </div>
+        </nav>
+      </details>
+      <section class="product-hero" aria-labelledby="home-hero-title">
         <div class="product-hero-copy">
           <p class="product-workspace-label"><span id="home-workspace">Default workspace</span></p>
-          <h2>Explore your database</h2>
-          <p>Browse tables and relationships, build charts, and check data quality in one workspace.</p>
-          <div class="report-actions">
+          <h2 id="home-hero-title">Explore your database</h2>
+          <p>Follow relationships across tables, turn query results into charts, and check data quality before sharing.</p>
+          <div class="report-actions product-hero-actions">
             <button type="button" class="workspace-connections" data-workspace-target="tab-schema">Explore tables</button>
             <button type="button" data-workspace-target="tab-connection">Connect a database</button>
-            <button type="button" data-workspace-target="tab-scale" id="home-try-demo">Try the store demo</button>
+          </div>
+          <div class="product-hero-links">
+            <button type="button" data-workspace-target="tab-scale" id="home-try-demo">Try the store demo <span aria-hidden="true">→</span></button>
+            <a class="home-ai-jump" href="#home-advanced-ai-title">Explore AI integrations</a>
           </div>
         </div>
-        <img id="home-hero-art" src="/product-dashboard-light.webp" width="1200" height="800" alt="" fetchpriority="high">
+        <img id="home-hero-art" src="/product-dashboard.webp" width="1200" height="800" alt="" fetchpriority="high">
         <div class="product-connection" id="home-connection">
           <div><span>Current source</span><strong id="home-source">No schema loaded</strong></div>
           <div id="home-schema-summary" hidden><span>Schema</span><strong id="home-object-count"></strong></div>
         </div>
-      </div>
+      </section>
+      <section class="product-section" aria-labelledby="product-databases-title">
+        <div class="heading">
+          <div><h3 id="product-databases-title">Databases by maturity</h3><p class="scale-note">Browse connector readiness and see which databases support AI query workflows or catalog answers.</p></div>
+          <button type="button" data-workspace-target="tab-connection">View connections</button>
+        </div>
+        <div id="database-cards" class="database-groups"><p>Loading supported databases…</p></div>
+      </section>
+      <section class="product-section home-advanced-ai" aria-labelledby="home-advanced-ai-title">
+        <div class="heading">
+          <div><h3 id="home-advanced-ai-title" tabindex="-1">Advanced AI integrations</h3><p>Choose a workflow for your connected database. Query execution and model options depend on the connector.</p></div>
+          <button type="button" data-workspace-target="tab-settings">Open AI settings</button>
+        </div>
+        <div class="home-ai-previews">
+          <figure>
+            <img src="/ai-query-tour.webp" width="960" height="540" loading="lazy" alt="Store demo showing an orders-by-customer chart beside the query results">
+            <figcaption><strong>From schema to report</strong><span>Inspect tables, ask a question, and review the chart and underlying records.</span></figcaption>
+          </figure>
+          <figure>
+            <img src="/ai-context-tour.webp" width="960" height="540" loading="lazy" alt="Document Analyzer showing the indexing form and the Ask about the PDF panel">
+            <figcaption><strong>From context to investigation</strong><span>Review document excerpts, choose workspace models, and inspect health signals.</span></figcaption>
+          </figure>
+        </div>
+        <ul class="home-advanced-ai-grid" role="list">
+          <li>
+            <img class="home-ai-card-art" src="/tour/15.webp" loading="lazy" width="1259" height="794" alt="Database Assistant in the demo workspace">
+            <h4>Questions, SQL, and charts</h4>
+            <ul><li>Schema-linked query drafting for SQL and MongoDB, with read-only previews.</li><li>Guided metric clarification, intent checks, and a bounded correction attempt.</li><li>Multi-hop join previews and step-by-step reconciliation.</li></ul>
+            <div class="report-actions"><button type="button" data-workspace-target="tab-nl-analytics">Open NL analytics</button><button type="button" data-workspace-target="tab-chat">Open Database Assistant</button></div>
+          </li>
+          <li>
+            <img class="home-ai-card-art" src="/tour/02.webp" loading="lazy" width="1259" height="794" alt="Database connection screen">
+            <h4>AI for non-SQL databases</h4>
+            <ul><li>Catalog answers cite inspected objects where NL query execution is unavailable.</li><li>Redis and Valkey key previews can be summarized from counts and key types.</li><li>Elasticsearch and OpenSearch summaries distinguish exact counts, lower bounds, and partial results.</li></ul>
+            <div class="report-actions"><button type="button" data-workspace-target="tab-nl-analytics">Explore native queries</button></div>
+          </li>
+          <li>
+            <img class="home-ai-card-art" src="/tour/07.webp" loading="lazy" width="1259" height="794" alt="Document Analyzer workspace">
+            <h4>Documents and business definitions</h4>
+            <ul><li>PDF retrieval with page citations and support for configured vector storage.</li><li>Workspace notes, glossary terms, and reusable metrics.</li><li>Cited revenue policies with a choice when definitions conflict.</li></ul>
+            <div class="report-actions"><button type="button" data-local-document hidden data-workspace-target="tab-documents">Open Document Analyzer</button><button type="button" data-workspace-target="tab-glossary">Open terms and metrics</button></div>
+          </li>
+          <li>
+            <img class="home-ai-card-art" src="/tour/03.webp" loading="lazy" width="1259" height="794" alt="Schema explorer with an inspected table">
+            <h4>Retrieval, caching, and memory</h4>
+            <ul><li>Hybrid keyword and vector retrieval, reranking, and schema relationships.</li><li>Vector search across supported relational and dedicated vector stores.</li><li>Semantic caching for product help, workspace memory, checkpoints, and shared agent handoffs.</li></ul>
+            <div class="report-actions"><button type="button" data-workspace-target="tab-retrieval-ai">Open Retrieval AI</button><button type="button" data-workspace-target="tab-ai-export">Export AI context</button></div>
+          </li>
+          <li>
+            <img class="home-ai-card-art" src="/tour/18.webp" loading="lazy" width="1259" height="794" alt="Inspected table and demo records">
+            <h4>Investigations and data agents</h4>
+            <ul><li>Guided investigations combine schema, report results, and retrieved context.</li><li>Data and DBA agents propose profiling, cleanup, monitoring, and repair steps.</li><li>A configured MCP bridge exposes approved read-only tools to coding agents.</li></ul>
+            <div class="report-actions"><button type="button" data-workspace-target="tab-investigation">Start an investigation</button><button type="button" data-workspace-target="tab-data-dba-agents">Open Data/DBA agents</button><a href="/agent-guide.md">Read the agent guide</a></div>
+          </li>
+          <li>
+            <img class="home-ai-card-art" src="/tour/13.webp" loading="lazy" width="1259" height="794" alt="Database health and analysis screen">
+            <h4>Database operations and advice</h4>
+            <ul><li>Index, query rewrite, and storage tuning recommendations.</li><li>Workload fingerprints, anomaly diagnosis, and repair dry runs.</li><li>Database selection and integration plans from business requirements.</li></ul>
+            <div class="report-actions"><button type="button" data-workspace-target="tab-autonomous-ops">Open Autonomous ops</button><button type="button" data-workspace-target="tab-advisor">Open Database Advisor</button></div>
+          </li>
+          <li>
+            <img class="home-ai-card-art" src="/tour/17.webp" loading="lazy" width="1259" height="794" alt="Generated demo report with a chart">
+            <h4>AI reports and dashboards</h4>
+            <ul><li>Draft reports from a question and inspect the generated query.</li><li>Generate financial dashboard components and explain the returned results.</li></ul>
+            <div class="report-actions"><button type="button" data-workspace-target="tab-reports">Build a report</button><button type="button" data-workspace-target="tab-financial">Open financial components</button></div>
+          </li>
+          <li>
+            <img class="home-ai-card-art" src="/tour/14.webp" loading="lazy" width="1259" height="794" alt="Workspace AI settings">
+            <h4>Model controls and evaluations</h4>
+            <ul><li>Local Ollama setup and task-specific query and analysis models.</li><li>Prompt budgets, masked evidence, and an AI audit trail.</li><li>SQL fixtures, conversation tests, enterprise workflows, native query checks, and model comparisons.</li></ul>
+            <div class="report-actions"><button type="button" data-workspace-target="tab-scale" data-workspace-focus="sql-fixtures-title">Open Test runs</button><button type="button" data-workspace-target="tab-settings" data-workspace-focus="ai-audit-title">View AI audit trail</button></div>
+          </li>
+        </ul>
+      </section>
       <section class="product-section first-run" aria-labelledby="home-first-run-title">
         <div class="heading">
           <div>
@@ -245,8 +391,9 @@
         </div>
         <ol class="how-it-works-strip" role="list">
           <li><strong>Ask</strong><span>Natural-language question or ops cue</span></li>
-          <li><strong>Schema link</strong><span>Tables, columns, FKs, glossary RAG</span></li>
-          <li><strong>Execute / rewrite</strong><span>Run, observe, self-correct</span></li>
+          <li><strong>Classify</strong><span>Query shape, keywords, and selected tables</span></li>
+          <li><strong>Skeleton</strong><span>Keyword pattern, then filled SQL</span></li>
+          <li><strong>Refine</strong><span>Retry from the database error</span></li>
           <li><strong>Evidence</strong><span>SQL, rows, and grounding shown</span></li>
         </ol>
       </section>
@@ -259,10 +406,10 @@
           <button type="button" data-workspace-target="tab-nl-analytics">Open NL analytics</button>
         </div>
         <dl class="home-optimization-grid">
-          <div><dt>NL → SQL with schema linking</dt><dd>Questions link to tables, columns, and foreign keys, then draft a validated plan with glossary and business-rule RAG.</dd></div>
-          <div><dt>Self-correcting execute loops</dt><dd>Run → observe errors or empty results → rewrite up to a few attempts before packaging SQL evidence.</dd></div>
+          <div><dt>NL → SQL with schema linking</dt><dd>Questions are classified, linked to tables, columns, foreign keys, and stored values, then pruned to the tables that carry the score.</dd></div>
+          <div><dt>Skeleton, examples, and correction</dt><dd>A SQL skeleton is filled in, past examples are masked and ranked by question and skeleton, and a failed draft is rewritten from the database error.</dd></div>
           <div><dt>Investigate then report</dt><dd>Multi-turn sessions keep memory, SQL evidence, and optional charts across follow-up questions.</dd></div>
-          <div><dt>Multi-dialect / large schemas</dt><dd>Dialect adapters and budgeted schema retrieval keep large catalogs usable without dumping every object into the prompt.</dd></div>
+          <div><dt>Multi-dialect / large schemas</dt><dd>The question is routed to the inspected database whose terms match, then dialect adapters and a schema budget keep the prompt small.</dd></div>
         </dl>
       </section>
       <section class="product-section" aria-labelledby="home-retrieval-ai-title">
@@ -288,8 +435,8 @@
           <button type="button" data-workspace-target="tab-autonomous-ops">Open autonomous ops</button>
         </div>
         <dl class="home-optimization-grid">
-          <div><dt>Knob tuning + advisors</dt><dd>Workload-aware knob packs plus index and materialized-view recommendations with space/time trade-offs.</dd></div>
-          <div><dt>Learned cardinality &amp; rewrite</dt><dd>FK-aware cardinality priors steer join-order hints and safe SQL rewrite suggestions.</dd></div>
+          <div><dt>Knob tuning + advisors</dt><dd>The fingerprint names the knobs that matter and reuses values from a similar stored workload. Index and view recommendations stay advisory.</dd></div>
+          <div><dt>Optimizer hints</dt><dd>Join-heavy and scan-heavy fingerprints produce session or query hints for the existing optimizer. Nothing is applied until you run the statement.</dd></div>
           <div><dt>Anomaly → multi-agent RCA</dt><dd>Detect regressions, run chief/resource/SQL/storage experts, and surface repair playbooks with approval gates.</dd></div>
           <div><dt>Continuous physical design</dt><dd>Fingerprint templates and keep index/MV/partition proposals aligned as the workload drifts.</dd></div>
         </dl>
@@ -377,7 +524,7 @@
         </dl>
         <p class="scale-note">Data Analysis uses your local Ollama endpoint. Disable cloud features in Ollama when working with sensitive data.</p>
       </section>
-      <details class="product-section"><summary>Workflow guides by role</summary>
+      <details id="home-role-guides" class="product-section" open><summary>Workflow guides by role</summary>
 
         <ul class="user-workflows" role="list">
           <li data-tool="reports"><h4>Data analyst</h4><ol><li><button type="button" data-workspace-target="tab-schema">Explore tables</button></li><li><button type="button" data-workspace-target="tab-reports">Build a report</button></li><li><button type="button" data-workspace-target="tab-dashboards">Create a dashboard</button></li></ol></li>
@@ -449,11 +596,7 @@
           </li>
         </ul>
       </section>
-      <section class="product-section" aria-labelledby="product-databases-title">
-        <div class="heading"><div><h3 id="product-databases-title">Databases by maturity</h3><p class="scale-note">Supported engines are fully exercised. SQL preset, Metadata, and Preview mark thinner inspect surfaces. AI4DB/DB4AI add per-engine Full, Dialect, Heuristic, Metadata, or Preview AI labels with graceful degrade for non-SQL.</p></div><button type="button" data-workspace-target="tab-connection">View connections</button></div>
-        <div id="database-cards" class="database-groups"><p>Loading supported databases…</p></div>
-      </section>
-      <details class="product-section"><summary>Step-by-step tool guides</summary>
+      <details id="home-tool-guides" class="product-section" open><summary>Step-by-step tool guides</summary>
         <ul class="product-grid feature-grid">
           <li data-tool="ai" data-local-document hidden>
             <h4>Analyze large PDFs</h4>
@@ -575,7 +718,7 @@
     </section>
     <section id="panel-local-workspaces" data-tool="workspace" role="tabpanel" aria-labelledby="tab-local-workspaces" hidden>
       <h2>Workspaces</h2>
-      <p class="section-guide" id="workspace-access-guide">Each workspace has its own AI settings and database context.</p>
+      <p class="section-guide" id="workspace-access-guide">Each workspace has its own AI settings and its own list of databases.</p>
       <div class="workspace-card demo-preview">
         <label>Active workspace <select id="local-workspace-picker"><option value="">Default workspace</option></select></label>
         <p id="local-workspace-owner"></p>
@@ -605,7 +748,7 @@
       <div class="connection-heading">
         <div class="connection-intro">
           <h2>Database connections</h2>
-          <p>Connect a database or try a built-in example. Then browse tables, run SQL, or build a report.</p>
+          <p>Connect a SQL, document, key-value, wide-column, search, graph, time-series, or vector database, or try a built-in example. Each database you inspect stays in this workspace. Open one schema at a time. A question can use every database in the list.</p>
           <div class="report-actions">
             <a class="connection-setup-link" href="#connection-engine">Set up a connection</a>
             <button id="try-sample" type="button">Try the store example</button>
@@ -628,6 +771,8 @@
         </div>
         <ul id="connection-readiness" aria-label="Connection readiness" hidden></ul>
         <p id="connection-status" role="status"></p>
+        <div id="connection-sample" hidden></div>
+        <button type="button" id="open-native-query" data-workspace-target="tab-nl-analytics" data-workspace-focus="native-query-title" hidden>Open native query tools</button>
         <p id="demo-description" hidden></p>
       </form>
       <div class="workspace-card catalog-preview" id="catalog-preview" hidden>
@@ -647,6 +792,11 @@
         </div>
       </div>
       </div>
+      <section id="workspace-databases" class="workspace-card" aria-labelledby="workspace-databases-title">
+        <h3 id="workspace-databases-title">Databases in this workspace</h3>
+        <p id="workspace-databases-status" role="status">Inspect a database to keep it here. Opening one leaves the others in the list.</p>
+        <div id="workspace-databases-list"></div>
+      </section>
       <section class="workspace-card demo-preview" data-demo-preview="connection" aria-label="Demo database and report"></section>
     </section>
     <div id="panel-schema" data-tool="schema" role="tabpanel" aria-labelledby="tab-schema" hidden>
@@ -725,7 +875,7 @@
           <h3 id="local-ai-setup-title">Set up local AI</h3>
           <p>Use Ollama on this computer. Setup downloads the model if needed and selects it for this workspace.</p>
           <div class="report-actions">
-            <button id="setup-local-ai" type="button" hidden>Open local AI setup</button>
+            <button id="setup-local-ai" type="button" hidden>Configure local AI in one click</button>
           </div>
         </section>
         <section class="workspace-card demo-preview" aria-labelledby="database-context-title">
@@ -792,7 +942,7 @@
           <p id="ai-usage-status" role="status"></p>
         </form>
         <section class="workspace-card" aria-labelledby="ai-audit-title">
-          <h3 id="ai-audit-title">AI audit trail</h3>
+          <h3 id="ai-audit-title" tabindex="-1">AI audit trail</h3>
           <p>Review recent model calls, tool calls, and generated queries. Prompts, bound values, and result rows are excluded.</p>
           <button id="load-ai-audit" type="button">Load audit history</button>
           <p id="ai-audit-status" role="status"></p>
@@ -864,6 +1014,7 @@
               </label>
               <label id="report-measure" hidden>Numeric column <select name="measure"></select></label>
               <label id="report-columns" hidden>Columns (select up to eight) <select name="columns" multiple size="5"></select></label>
+              <label>Maximum rows <input name="row_limit" type="number" min="1" max="500" step="1" placeholder="Default preview"></label>
               <label id="report-order">Sort by
                 <select name="order"><option value="category">Category</option><option value="value">Value, highest first</option></select>
               </label>
@@ -1053,7 +1204,7 @@
       </section>
     <section id="panel-autonomous-ops" data-tool="health" role="tabpanel" aria-labelledby="tab-autonomous-ops" hidden>
       <h2>Autonomous DBaaS ops</h2>
-      <p class="section-guide">AI4DB control plane: fingerprint → advise → Approve/Ignore/Dry-run → re-measure. Knob, index, view, rewrite, anomaly RCA, repair playbooks, and physical design all stay advisory until you Approve.</p>
+      <p class="section-guide">AI4DB control plane: fingerprint the workload, match it to a stored workload when one is close, then advise. Knob changes and optimizer hints stay unapplied until you approve them.</p>
       <form id="autonomous-ops-form" class="workspace-card">
         <label>Action
           <select name="action">
@@ -1199,8 +1350,16 @@
     <section id="panel-dashboards" data-tool="reports" role="tabpanel" aria-labelledby="tab-dashboards" hidden>
       <div class="heading">
         <div><h2>Dashboards</h2><p class="section-guide">Choose saved reports, apply shared filters, and refresh your results.</p></div>
-        <button type="button" data-workspace-target="tab-financial">Generate financial components</button>
       </div>
+      <section class="workspace-card dashboard-integrations" aria-labelledby="dashboard-integrations-title">
+        <h3 id="dashboard-integrations-title">Advanced integrations</h3>
+        <div class="dashboard-integration-links">
+          <button type="button" data-workspace-target="tab-nl-analytics"><strong>Natural language analytics</strong><span>Ask a question and review the query and chart.</span></button>
+          <button type="button" data-workspace-target="tab-financial"><strong>Financial components</strong><span>Build KPI, trend, and cash-flow views.</span></button>
+          <button type="button" data-workspace-target="tab-investigation"><strong>Guided investigation</strong><span>Use query results and citations to investigate a change.</span></button>
+          <button type="button" data-workspace-target="tab-retrieval-ai"><strong>Retrieval AI</strong><span>Find relevant schema and document context.</span></button>
+        </div>
+      </section>
       <form id="dashboard-form" hidden>
         <div class="report-fields">
           <label>Saved dashboard <select name="saved"></select></label>
@@ -1426,9 +1585,48 @@
       </section>
       <section id="panel-nl-analytics" data-tool="ai" role="tabpanel" aria-labelledby="tab-nl-analytics" hidden>
         <h2>Natural language analytics</h2>
-        <p class="section-guide">Default flow: link tables → confirm allow-list → plan → run. Ambiguous links ask for clarification; EXPLAIN gates the rewrite loop; few-shot and sample values condition drafts.</p>
-        <form id="nl-analytics-form" class="workspace-card">
-          <label>Question <textarea name="question" maxlength="2000" required placeholder="Which customers placed the most orders?"></textarea></label>
+        <p class="section-guide">Ask a question about the inspected database. The panel classifies the question, selects tables, shows a SQL skeleton, routes to the best inspected database, and retries a failed draft from the database error.</p>
+        <section id="native-query-panel" class="analytics-results" aria-labelledby="native-query-title" hidden>
+          <form id="native-query-form" class="workspace-card analytics-form">
+            <h3 id="native-query-title" tabindex="-1">Native query preview</h3>
+            <p id="native-query-guide" class="scale-note"></p>
+            <fieldset id="native-keyspace-fields" class="analytics-controls">
+              <label>Key pattern <input name="pattern" value="*" maxlength="128" autocomplete="off"></label>
+              <label>Key type <select name="key_type">
+                <option value="">Any type</option><option value="string">String</option><option value="hash">Hash</option>
+                <option value="list">List</option><option value="set">Set</option><option value="zset">Sorted set</option><option value="stream">Stream</option>
+              </select></label>
+              <label class="check"><input type="checkbox" name="include_values"> Include string value previews</label>
+            </fieldset>
+            <fieldset id="native-search-fields" class="analytics-controls">
+              <label>Inspected index <select name="index" required></select></label>
+              <label>Search text <input name="query" maxlength="500" required autocomplete="off" placeholder="Example: payment failed"></label>
+            </fieldset>
+            <fieldset id="native-catalog-fields" class="analytics-controls" hidden>
+              <label>Inspected object <select name="object"></select></label>
+            </fieldset>
+            <label>Maximum rows <input type="number" name="size" value="10" min="1" max="25" required></label>
+            <div class="report-actions">
+              <button type="submit" value="preview">Preview command</button>
+              <button type="submit" value="run">Run read-only query</button>
+              <button type="submit" value="analyze">Run and summarize with AI</button>
+            </div>
+            <p id="native-query-status" class="analytics-status" role="status"></p>
+          </form>
+          <div id="native-query-results" class="analytics-results" tabindex="-1" aria-label="Native query results"></div>
+        </section>
+        <div class="analytics-layout">
+        <form id="nl-analytics-form" class="workspace-card analytics-form">
+          <label>Question <textarea name="question" rows="3" maxlength="2000" required placeholder="Which customers placed the most orders?"></textarea></label>
+          <div class="analytics-controls">
+          <label>Mode
+            <select name="action" id="nl-analytics-action">
+              <option value="guided">Review tables first</option>
+              <option value="ask">Ask and run</option>
+              <option value="plan">Preview SQL only</option>
+              <option value="link">Find tables only</option>
+            </select>
+          </label>
           <label>Dialect
             <select name="dialect" id="nl-analytics-dialect">
               <option value="">Auto from source</option>
@@ -1445,28 +1643,37 @@
               <option value="mongodb">MongoDB (full mongosh)</option>
             </select>
           </label>
-          <p id="nl-engine-ai-maturity" class="scale-note">AI maturity follows the inspected connector — non-SQL engines degrade to schema + glossary grounding.</p>
-          <label>Mode
-            <select name="action" id="nl-analytics-action">
-              <option value="guided">Guided link → confirm → run</option>
-              <option value="ask">Advanced: one-click Ask</option>
-              <option value="plan">Plan only</option>
-              <option value="link">Schema link only</option>
-            </select>
-          </label>
-          <label class="check"><input type="checkbox" name="force_run" value="1"> Force run when links are ambiguous</label>
+          </div>
+          <p id="nl-engine-ai-maturity" class="scale-note">Available query actions depend on the inspected database.</p>
+          <div class="analytics-options">
+            <label class="check"><input type="checkbox" name="force_run" value="1"> Allow Ask to run when table links are ambiguous</label>
+            <label class="check"><input type="checkbox" name="compare_fixture" value="1"> Compare two drafts for a Store orders fixture question</label>
+          </div>
           <input type="hidden" name="session_id" value="">
           <p id="nl-session-label" class="scale-note">Session: none yet</p>
           <div class="report-actions">
-            <button type="submit" id="nl-analytics-run">Run</button>
+            <button type="submit" id="nl-analytics-run">Find tables</button>
             <button type="button" id="nl-analytics-continue">Continue session</button>
             <button type="button" id="nl-analytics-new-session">New session</button>
           </div>
         </form>
-        <div id="nl-turn-history" class="workspace-card" hidden>
-          <h3>Turn history</h3>
-          <ol id="nl-turn-history-list"></ol>
+        <aside class="workspace-card analytics-examples" aria-labelledby="nl-examples-title">
+          <h3 id="nl-examples-title">Try Store orders</h3>
+          <div id="nl-store-examples" class="analytics-example-group">
+            <p>Inspect the Store orders demo, then choose a question to fill the form.</p>
+            <button type="button" data-analytics-question="How much revenue did we make in March 2026?">Clarify a revenue definition</button>
+            <button type="button" data-analytics-question="Show join path from customers to products via orders">Find a multi-table join</button>
+            <button type="button" data-analytics-question="Reconcile settled payments and refunded merchandise in March 2026">Reconcile March payments</button>
+          </div>
+          <div id="nl-mongo-examples" class="analytics-example-group" hidden>
+            <p>Use the Product events demo to preview collection aggregations and group results by document fields.</p>
+            <button type="button" data-analytics-question="Count events by event_type.">Count events by type</button>
+            <button type="button" data-analytics-question="List event_type and product_sku from events.">Explore event fields</button>
+          </div>
+          <button type="button" data-workspace-target="tab-scale" data-workspace-focus="sql-fixtures-title">View SQL correctness tests</button>
+        </aside>
         </div>
+        <p id="nl-analytics-status" class="analytics-status" role="status"></p>
         <div id="nl-link-confirm" class="workspace-card" hidden>
           <h3>Confirm schema links</h3>
           <p id="nl-link-confidence" class="scale-note"></p>
@@ -1487,8 +1694,11 @@
           <p id="nl-clarify-detail"></p>
           <p class="scale-note">Confirm tables in guided mode, or enable Force run for one-click Ask.</p>
         </div>
-        <p id="nl-analytics-status" role="status"></p>
-        <div id="nl-analytics-results"></div>
+        <div id="nl-analytics-results" class="analytics-results" tabindex="-1" aria-label="Analytics results"></div>
+        <div id="nl-turn-history" class="workspace-card" hidden>
+          <h3>Turn history</h3>
+          <ol id="nl-turn-history-list"></ol>
+        </div>
       </section>
       <section id="panel-retrieval-ai" data-tool="ai" role="tabpanel" aria-labelledby="tab-retrieval-ai" hidden>
         <h2>Retrieval &amp; AI memory</h2>
@@ -1546,11 +1756,15 @@
       <section id="panel-chat" data-tool="ai" role="tabpanel" aria-labelledby="tab-chat" hidden>
         <button type="button" data-workspace-target="tab-home" data-workspace-focus="home-security-title">How AI handles your data</button>
         <h2>Database Assistant</h2>
+        <button id="assistant-setup-local-ai" type="button" hidden>Configure local AI in one click</button>
         <section class="workspace-card demo-preview" data-demo-preview="chat" aria-label="Demo answer"></section>
         <p class="section-guide">Choose a topic, then type a question or use a starter.</p>
         <div id="chat-sections" class="chat-sections" role="group" aria-label="Assistant sections"></div>
         <div class="workspace-card chat-workspace">
-        <h3 id="chat-section-title">Schema Explorer</h3>
+        <div class="heading">
+          <div><h3 id="chat-section-title">Schema Explorer</h3><p id="assistant-source" class="scale-note"></p></div>
+          <button id="assistant-new-chat" type="button" disabled>New conversation</button>
+        </div>
         <p id="mode-description">Explore tables, columns, and relationships.</p>
         <div id="chat-starters" class="report-actions" role="group" aria-label="Starter questions"></div>
         <div id="messages" role="log"></div>
@@ -1558,7 +1772,10 @@
           <label class="sr" for="prompt">Question</label>
           <textarea id="prompt" placeholder="How do orders connect to products?" maxlength="4000" required disabled></textarea>
           <label class="check" id="assistant-memory-option"><input type="checkbox" id="assistant-use-memory"> Use saved memory for this question</label>
-          <button type="submit" disabled>Ask</button>
+          <div class="report-actions assistant-composer-actions">
+            <button id="assistant-send" type="submit" disabled>Ask</button>
+            <button id="assistant-stop" type="button" hidden>Stop waiting</button>
+          </div>
         </form>
         <p id="chat-status" role="status"></p>
         </div>
@@ -1591,20 +1808,20 @@
       </section>
     <section id="panel-documents" data-tool="ai" role="tabpanel" aria-labelledby="tab-documents" hidden>
       <h2>Document Analyzer</h2>
-      <p>Upload a text-based PDF up to 64 MiB, 1,500 pages, and 5,000 text chunks. Extracted text and embeddings are stored in your pgvector database. Run OCR first for scanned PDFs.</p>
+      <p>Upload a text-based PDF up to 64 MiB, 1,500 pages, and 5,000 text chunks. The index stores extracted text and embeddings in your selected destination. Run OCR first for scanned PDFs.</p>
       <div class="settings-grid">
         <form id="document-upload-form" class="workspace-card">
           <h3>1. Configure and index</h3>
-          <p>Choose PostgreSQL with pgvector or MariaDB 11.7+. Use an account that can create and write the document index and install the embedding model in Ollama.</p>
+          <p id="document-destination-help">Choose a vector destination and install the embedding model in Ollama. External storage requires permission to create and write the document index.</p>
           <button type="button" id="document-use-current">Use the active database connection</button>
           <div class="report-fields">
-            <label>Vector storage <select name="engine"><option value="local">Local app state (zero-ops)</option><option value="postgresql">PostgreSQL with pgvector</option><option value="mariadb">MariaDB native vectors</option></select></label>
+            <label>Vector storage <select name="engine"><option value="local">Local app state</option><option value="postgresql">PostgreSQL with pgvector</option><option value="mariadb">MariaDB native vectors</option><option value="qdrant">Qdrant</option></select></label>
             <label>Host <input name="host" required></label>
             <label>Port <input name="port" type="number" min="1" max="65535" value="5432" required></label>
-            <label>Database <input name="database" required></label>
+            <label><span id="document-database-label">Database</span> <input name="database" required></label>
             <label id="document-namespace-label">Schema <input name="namespace" value="public" required></label>
             <label>Database user <input name="user" required></label>
-            <label>Password <input name="password" type="password" autocomplete="off"></label>
+            <label><span id="document-secret-label">Password</span> <input name="password" type="password" autocomplete="off"></label>
           </div>
           <label class="check"><input name="tls" type="checkbox" checked> Require verified TLS</label>
           <label>Ollama embedding model <input id="document-embedding-model" name="model" value="nomic-embed-text" maxlength="150" required></label>
@@ -1870,7 +2087,7 @@
             <label>Open group <select id="runner-groups"><option value="">New group</option></select></label>
             <label>Group name <input id="runner-name" maxlength="100"></label>
           </div>
-          <p class="section-guide">Saved groups belong to this workspace on this browser. Re-enter passwords and MongoDB connection URIs after a reload.</p>
+          <p class="section-guide">Saved groups belong to this workspace on this browser. Re-enter passwords and MongoDB connection URIs after a reload. Health, structure, and schema compare work for every connector. SQL execution stays on SQLite, MySQL, PostgreSQL, and their presets.</p>
           <div id="runner-targets" class="report-example-charts"></div>
           <div class="report-actions">
             <button id="runner-add" type="button">Add database</button>
@@ -1906,6 +2123,21 @@
         <h2>Test runs</h2>
         <a id="download-scale-results" href="/scale-results" download="scale-results.json" hidden>Download results</a>
       </div>
+      <section class="product-section analytics-benchmark" id="sql-fixtures" aria-labelledby="sql-fixtures-title">
+        <h3 id="sql-fixtures-title" tabindex="-1">SQL correctness tests</h3>
+        <p>Check joins, counts, date boundaries, rankings, and missing values against known answers in a synthetic Store orders database. Inspect Store orders to try the same questions in NL analytics.</p>
+        <div class="report-actions"><button type="button" id="sql-fixtures-run">Run fixture tests</button></div>
+        <p id="sql-fixtures-status" class="analytics-status" role="status"></p>
+        <div id="sql-fixtures-results" class="analytics-results"></div>
+        <form id="sql-fixtures-models" class="workspace-card">
+          <h4>Compare query models</h4>
+          <p>Run the same five questions with each model using your configured provider.</p>
+          <label>Comparison model <input name="model" maxlength="150" required></label>
+          <div class="report-actions"><button type="submit">Compare models</button></div>
+          <p id="sql-fixtures-model-status" role="status"></p>
+        </form>
+        <div id="sql-fixtures-model-results"></div>
+      </section>
       <section class="product-section demo-lab" id="demo-lab" aria-labelledby="demo-lab-title">
         <div class="heading">
           <div><h3 id="demo-lab-title">Live demo dashboard</h3><p>Explore live reports, records, and queries using built-in synthetic data.</p></div>
@@ -1987,9 +2219,12 @@
         <span class="footer-mark" aria-hidden="true"><img class="database-emblem" src="/app-icon-192.png" width="192" height="192" alt=""></span>
         <button type="button" data-workspace-target="tab-home">Database Analyzer</button>
       </div>
-        <button id="assistant-restore" type="button" hidden>Show Database Assistant</button>
     </div>
   </footer>
+  <button id="assistant-restore" type="button" aria-label="Show Database Assistant" title="Show Database Assistant" aria-controls="assistant-float" hidden>
+    <span class="assistant-restore-avatar" aria-hidden="true"><img src="/database-assistant.webp" width="288" height="316" alt=""></span>
+    <span>Assistant</span>
+  </button>
   <div id="assistant-float">
     <button id="assistant-launcher" type="button" data-workspace-target="tab-chat" data-tool="ai" aria-label="Open Database Assistant" aria-controls="panel-chat">
       <img class="assistant-character" src="/database-assistant.webp" width="288" height="316" alt="" draggable="false">

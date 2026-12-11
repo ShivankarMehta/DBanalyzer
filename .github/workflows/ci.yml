@@ -19,4 +19,18 @@ jobs:
       - name: Test
         run: go test ./...
       - name: Build
-        run: go build -trimpath -o database-analyzer .
+        run: go build -trimpath -o database-analyzer ./cmd/database-analyzer
+  end-to-end:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Local workflows
+        shell: pwsh
+        run: ./scripts/Test-LocalStack.ps1
+      - name: Public demo workflows
+        shell: pwsh
+        run: ./scripts/Test-LocalStack.ps1 -PublicDemo

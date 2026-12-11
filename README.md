@@ -7,7 +7,7 @@ A local browser app that reads a database catalog, builds a searchable schema tr
 See [docs/FIRST_RUN.md](docs/FIRST_RUN.md). Short path:
 
 ```powershell
-go run .
+go run ./cmd/database-analyzer
 ```
 
 Open [http://127.0.0.1:8765](http://127.0.0.1:8765), use the built-in store demo, ask one question, and expand **Answer trust** / **Data evidence** on the reply.
@@ -20,9 +20,10 @@ Open [http://127.0.0.1:8765](http://127.0.0.1:8765), use the built-in store demo
 
 On Windows with PowerShell 7, run `./scripts/Test-LocalStack.ps1` to build a temporary Go service and exercise the HTTP workflows directly. Add `-LocalAI` to verify the guided demo with Ollama. The runner uses temporary state and loopback ports and prints the log directory. To target an existing disposable service, run `./scripts/Test-EndToEnd.ps1 -BaseUrl http://127.0.0.1:8765`. Add `-PublicDemo` to that command to check hosted demo restrictions.
 
-To evaluate SQL and chart accuracy against known SQLite results, set `ANALYZER_ACCURACY_MODEL` to an installed Ollama model and run `go test -count=1 -run '^TestLiveReportAccuracy$' .`. To exercise PDF upload and retrieval through native MariaDB vectors, set `ANALYZER_TEST_MARIADB_PORT` to a disposable MariaDB 11.8 loopback fixture with database `fixture` and test credentials `fixture_writer` / `fixture-writer-only`. Install `nomic-embed-text` and `qwen2.5-coder:1.5b` in Ollama, then run `go test -count=1 -run '^TestLiveMariaDBDocumentHTTP$' .`.
+To evaluate SQL and chart accuracy against known SQLite results, set `ANALYZER_ACCURACY_MODEL` to an installed Ollama model and run `go test -count=1 -run '^TestLiveReportAccuracy$' ./internal/analyzer`. To exercise PDF upload and retrieval through native MariaDB vectors, set `ANALYZER_TEST_MARIADB_PORT` to a disposable MariaDB 11.8 loopback fixture with database `fixture` and test credentials `fixture_writer` / `fixture-writer-only`. Install `nomic-embed-text` and `qwen2.5-coder:1.5b` in Ollama, then run `go test -count=1 -run '^TestLiveMariaDBDocumentHTTP$' ./internal/analyzer`.
 
 ### Render Free submission demo
+
 
 Create a Render Blueprint from this repository to use `render.yaml`. The public demo opens without sign-in and provides schema browsing, sample rows, reports, and data quality checks. It uses a dedicated synthetic workspace and blocks shared workspace changes, saved jobs, and custom connections.
 
@@ -30,7 +31,7 @@ The demo creates a fresh workspace with synthetic sources. Render terminates HTT
 
 ### Go service
 
-Run from this folder with Go 1.27.4 or later. Go downloads the database drivers on the first build. Start it with `go run .` and open `http://127.0.0.1:8765`. Set `PORT` before starting to use a different port.
+Run from this folder with Go 1.27.4 or later. Go downloads the database drivers on the first build. Start it with `go run ./cmd/database-analyzer` and open `http://127.0.0.1:8765`. Set `PORT` before starting to use a different port.
 
 ### Hosted access
 
@@ -70,15 +71,23 @@ A user registers as individual or corporate and confirms a single-use link withi
 
 #### Google and corporate single sign-on
 
-In private hosted mode, create a confidential web application at your identity provider and register `https://<your-public-host>/auth/callback` as its exact redirect URI. Set `ANALYZER_OIDC_CLIENT_ID` and `ANALYZER_OIDC_CLIENT_SECRET` on the Go service. The default provider is Google. To use another OpenID Connect provider, set `ANALYZER_OIDC_ISSUER` to its HTTPS issuer URL. Each deployment uses one provider with Authorization Code and PKCE support. [Google OpenID Connect setup](https://developers.google.com/identity/openid-connect/openid-connect)
+In private hosted mode, create a confidential web application at your identity provider and register `https://<your-public-host>/auth/callback` as its exact redirect URI. Set `ANALYZER_OIDC_CLIENT_ID` and `ANALYZER_OIDC_CLIENT_SECRET` on the Go service. The default provider is Google. To use another OpenID Connect provider on this callback, set `ANALYZER_OIDC_ISSUER` to its HTTPS issuer URL. [Google OpenID Connect setup](https://developers.google.com/identity/openid-connect/openid-connect)
+
+To offer a separate corporate provider alongside Google, set `ANALYZER_CORPORATE_OIDC_ISSUER`, `ANALYZER_CORPORATE_OIDC_CLIENT_ID`, and `ANALYZER_CORPORATE_OIDC_CLIENT_SECRET`. Register `https://<your-public-host>/auth/corporate/callback` and set `corporate_oidc_subject` on the relevant accounts. Keep Google subjects in `oidc_subject`. Both provider flows use Authorization Code with PKCE and existing workspace membership.
+
+**Local username and password.** In the standard loopback app, choose **Create an account** to create a personal workspace or **Sign in with a password** to return to it. The app stores a salted password digest and needs no email service for this local account. Hosted deployments use their configured identity or email services.
+
+**Local Google login.** Set `PORT=8806`, `ANALYZER_LOCAL_GOOGLE_OAUTH=1`, `ANALYZER_ACCOUNTS_FILE`, and the Google client ID and secret above. Register `http://localhost:8806/auth/callback` and visit `http://localhost:8806/login`. Leave the public origin, local-only flag, corporate provider, and SMTP settings unset. This opt-in mode stays on loopback and uses the authenticated workspace controls.
+
+**Render Google login.** Use a separate access-controlled web service if you want to keep the public hackathon demo. Set `ANALYZER_PUBLIC_ORIGIN` to its exact HTTPS origin, supply the Google client settings and accounts file, and leave the demo and local Google flags unset. Register that service’s `/auth/callback` in Google Cloud. Add each approved user's stable Google `sub` as `oidc_subject`, or use `google_email` for a verified Gmail address, in the private accounts file. Assign only the workspace IDs they can access. The verified Gmail option works for local Google login too.
 
 For each approved individual or corporate account, set `oidc_subject` in the hosted accounts file to the user's immutable `sub` from the configured provider. Keep the account's workspace IDs and account type. The `password_sha256` field is optional for accounts that only use single sign-on. Review all subject mappings before switching providers. Users can sign out under **Account** in the header. Browser sessions last up to one hour and expire if the Go service restarts.
 
 ```powershell
-go run .
+go run ./cmd/database-analyzer
 ```
 
-Open [Database Analyzer](http://127.0.0.1:8765). The built-in store demo loads automatically and includes tables, a view, a composite key, and foreign keys. To build a standalone Windows executable with the browser assets embedded, run `go build -o database-analyzer.exe .`.
+Open [Database Analyzer](http://127.0.0.1:8765). The built-in store demo loads automatically and includes tables, a view, a composite key, and foreign keys. To build a standalone Windows executable with the browser assets embedded, run `go build -o database-analyzer.exe ./cmd/database-analyzer`.
 
 - **SQLite** uses an existing local file path. The connector opens it in read-only mode.
 - **MySQL** uses a database account provisioned with read-only privileges. Enter its host, database, and credentials. The connector enables verified TLS by default and uses a read-only transaction for catalog queries.
@@ -278,7 +287,7 @@ To open the same fixtures in the browser app:
 
 ```powershell
 $env:ANALYZER_SCALE_MANIFEST = (Resolve-Path '.scale-demo/1000000-250/manifest.json').Path
-go run .
+go run ./cmd/database-analyzer
 ```
 
 In **Connection → Large scale fixtures**, choose an engine. The **Reports** tab provides a full-source grouped report and an event detail preset. **Scale Results** shows the latest measurement and its JSON download. The Docker fixtures stay available after the benchmark. Stop them with `docker stop gfg-scale-mysql gfg-scale-postgres gfg-scale-mongo` for the default size.

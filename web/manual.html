@@ -1,0 +1,319 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Manual · Database Analyzer</title>
+  <link rel="icon" href="/app-icon-192.png">
+  <link rel="stylesheet" href="/manual.css">
+  <script src="/login-theme.js"></script>
+  <script src="/manual.js" defer></script>
+</head>
+<body>
+  <a class="manual-skip" href="#manual-content">Skip to the manual</a>
+  <header class="manual-bar">
+    <a class="manual-brand" href="/app"><img src="/app-icon-192.png" width="36" height="36" alt="">Database Analyzer</a>
+    <a class="manual-link" href="/app">Return to workspace</a>
+  </header>
+  <main id="manual-content" tabindex="-1">
+    <header class="manual-hero">
+      <h1>Workspace manual</h1>
+      <p>Find a tool, follow its workflow, and see what to check at each step. Available actions depend on the connector, workspace permissions, and deployment.</p>
+    </header>
+    <div class="manual-layout">
+      <aside class="manual-index" aria-label="Manual navigation">
+        <div id="manual-search-panel" hidden>
+          <label for="manual-search">Find a tool or step</label>
+          <input id="manual-search" type="search" placeholder="Try foreign keys or dashboard" autocomplete="off">
+          <p id="manual-search-status" role="status"></p>
+        </div>
+        <details id="manual-contents" open>
+          <summary>Contents</summary>
+          <nav class="manual-toc" aria-label="Manual sections">
+        <div><h2><a href="#chapter-start-here">Start here</a></h2><ul><li><a href="#home">Home</a></li></ul></div>
+        <div><h2><a href="#chapter-databases">Databases</a></h2><ul><li><a href="#connection">Connections</a></li><li><a href="#schema">Explore tables</a></li><li><a href="#runner">Database Runner</a></li><li><a href="#transfer">Data Transfer</a></li><li><a href="#developer">Developer workflows</a></li><li><a href="#scale">Test runs</a></li></ul></div>
+        <div><h2><a href="#chapter-reports">Reports</a></h2><ul><li><a href="#reports">Build a report</a></li><li><a href="#dashboards">Dashboards</a></li><li><a href="#financial">Financial components</a></li><li><a href="#glossary">Terms and metrics</a></li><li><a href="#schedules">Scheduled reports</a></li><li><a href="#sharing">Share data</a></li></ul></div>
+        <div><h2><a href="#chapter-operations">Operations</a></h2><ul><li><a href="#analysis">Health and analysis</a></li><li><a href="#operations">Change center</a></li><li><a href="#autonomous-ops">Autonomous ops</a></li><li><a href="#quality">Check data quality</a></li><li><a href="#source-compare">Compare sources</a></li></ul></div>
+        <div><h2><a href="#chapter-ai-tools">AI tools</a></h2><ul><li><a href="#chat">Database Assistant</a></li><li><a href="#investigation">Guided investigation</a></li><li><a href="#data-dba-agents">Data/DBA agents</a></li><li><a href="#nl-analytics">NL analytics</a></li><li><a href="#retrieval-ai">Retrieval AI</a></li><li><a href="#advisor">Database Advisor</a></li><li><a href="#documents">Document Analyzer</a></li><li><a href="#ai-export">AI context export</a></li></ul></div>
+        <div><h2><a href="#chapter-settings">Settings</a></h2><ul><li><a href="#local-workspaces">Workspaces</a></li><li><a href="#settings">AI Settings</a></li></ul></div>
+          </nav>
+        </details>
+      </aside>
+      <div class="manual-chapters">
+    <section class="manual-chapter" aria-labelledby="chapter-start-here">
+      <h2 id="chapter-start-here">Start here</h2>
+      <article id="home" class="manual-tool">
+        <header><div><h3>Home</h3><p>Find a workflow, check connector maturity, or start with synthetic data.</p></div><a class="manual-link" href="/app#tab-home">Open tool <span aria-hidden="true">↗</span></a></header>
+        <figure class="manual-screen"><a href="/manual-images/home.webp" aria-label="Open full-size screenshot for this guide"><img src="/manual-images/home.webp" loading="lazy" width="1120" height="706" alt="Annotated demo screenshot. Numbered locations are described below."></a><figcaption><strong>Screen landmarks</strong><ol><li>Active workspace</li><li>Explore or connect</li><li>Quick workflow links</li></ol></figcaption></figure>
+        <ol class="manual-flow">
+          <li><strong>Choose a workspace</strong><span>Home shows the active workspace and current source.</span></li>
+          <li><strong>Try the store demo</strong><span>Open Test runs for live examples with sample data.</span></li>
+          <li><strong>Choose a tool</strong><span>Use the workflow guides or jump to a tool from the sidebar.</span></li>
+        </ol>
+      </article>
+    </section>
+    <section class="manual-chapter" aria-labelledby="chapter-databases">
+      <h2 id="chapter-databases">Databases</h2>
+      <article id="connection" class="manual-tool">
+        <header><div><h3>Connections</h3><p>Connect an engine and check that its schema is readable.</p></div><a class="manual-link" href="/app#tab-connection">Open tool <span aria-hidden="true">↗</span></a></header>
+        <figure class="manual-screen"><a href="/manual-images/connection.webp" aria-label="Open full-size screenshot for this guide"><img src="/manual-images/connection.webp" loading="lazy" width="1120" height="706" alt="Annotated demo screenshot. Numbered locations are described below."></a><figcaption><strong>Screen landmarks</strong><ol><li>Engine selector</li><li>Inspect database button</li><li>Schema summary</li></ol></figcaption></figure>
+        <ol class="manual-flow">
+          <li><strong>Choose an engine</strong><span>Use a built-in demo or enter connection details for an available connector.</span></li>
+          <li><strong>Check readiness</strong><span>Review network, authentication, and metadata access results.</span></li>
+          <li><strong>Inspect the database</strong><span>Load its catalog for the other workspace tools.</span></li>
+        </ol>
+      </article>
+      <article id="schema" class="manual-tool">
+        <header><div><h3>Explore tables</h3><p>Inspect database structure and browse records.</p></div><a class="manual-link" href="/app#tab-schema">Open tool <span aria-hidden="true">↗</span></a></header>
+        <figure class="manual-screen"><a href="/manual-images/schema.webp" aria-label="Open full-size screenshot for this guide"><img src="/manual-images/schema.webp" loading="lazy" width="1120" height="706" alt="Annotated demo screenshot. Numbered locations are described below."></a><figcaption><strong>Screen landmarks</strong><ol><li>Object list and filter</li><li>Fields and constraints</li><li>Row browser</li></ol></figcaption></figure>
+        <ol class="manual-flow">
+          <li><strong>Select an object</strong><span>Filter tables or collections by name.</span></li>
+          <li><strong>Review fields and relationships</strong><span>Check keys, types, and foreign-key links.</span></li>
+          <li><strong>Browse rows</strong><span>Page through records or start a report on that object.</span></li>
+        </ol>
+      </article>
+      <article id="runner" class="manual-tool">
+        <header><div><h3>Database Runner</h3><p>Draft, explain, and run SQL in the workbench.</p></div><a class="manual-link" href="/app#tab-runner">Open tool <span aria-hidden="true">↗</span></a></header>
+        <figure class="manual-screen"><a href="/manual-images/runner.webp" aria-label="Open full-size screenshot for this guide"><img src="/manual-images/runner.webp" loading="lazy" width="1120" height="706" alt="Annotated demo screenshot. Numbered locations are described below."></a><figcaption><strong>Screen landmarks</strong><ol><li>Database objects</li><li>Run and explain actions</li><li>SQL editor</li></ol></figcaption></figure>
+        <ol class="manual-flow">
+          <li><strong>Select a source</strong><span>The current connector determines which runner tools are available.</span></li>
+          <li><strong>Write or draft SQL</strong><span>Use an editor tab and supply any bound parameters.</span></li>
+          <li><strong>Explain or run</strong><span>Inspect the query plan or review the returned rows and any limits.</span></li>
+        </ol>
+      </article>
+      <article id="transfer" class="manual-tool">
+        <header><div><h3>Data Transfer</h3><p>Preview and verify a copy between supported sources.</p></div><a class="manual-link" href="/app#tab-transfer">Open tool <span aria-hidden="true">↗</span></a></header>
+        <figure class="manual-screen"><a href="/manual-images/transfer.webp" aria-label="Open full-size screenshot for this guide"><img src="/manual-images/transfer.webp" loading="lazy" width="1120" height="706" alt="Annotated demo screenshot. Numbered locations are described below."></a><figcaption><strong>Screen landmarks</strong><ol><li>Source connection</li><li>Destination connection</li><li>Preview transfer button</li></ol></figcaption></figure>
+        <ol class="manual-flow">
+          <li><strong>Choose endpoints</strong><span>Select source and destination, then map the tables.</span></li>
+          <li><strong>Preview the transfer</strong><span>Review schema compatibility, sample rows, and copy mode.</span></li>
+          <li><strong>Confirm and verify</strong><span>Review copied and skipped rows, mismatches, and retry options in history.</span></li>
+        </ol>
+      </article>
+      <article id="developer" class="manual-tool">
+        <header><div><h3>Developer workflows</h3><p>Review database changes and dependencies before delivery.</p></div><a class="manual-link" href="/app#tab-developer">Open tool <span aria-hidden="true">↗</span></a></header>
+        <p class="manual-screen-note"><strong>Where to look</strong><span>Developer workflows. Review the output for the selected action before using it in CI or applying it.</span></p>
+        <ol class="manual-flow">
+          <li><strong>Choose a workflow</strong><span>Open lineage, test data, or another available developer tool.</span></li>
+          <li><strong>Set the scope</strong><span>Specify the tables and review the proposed change or generated artifact.</span></li>
+          <li><strong>Review evidence</strong><span>Use available validation and audit records before applying changes.</span></li>
+        </ol>
+      </article>
+      <article id="scale" class="manual-tool">
+        <header><div><h3>Test runs</h3><p>Exercise workflows with synthetic datasets and inspect test and benchmark results.</p></div><a class="manual-link" href="/app#tab-scale">Open tool <span aria-hidden="true">↗</span></a></header>
+        <figure class="manual-screen"><a href="/manual-images/scale.webp" aria-label="Open full-size screenshot for this guide"><img src="/manual-images/scale.webp" loading="lazy" width="1120" height="706" alt="Annotated demo screenshot. Numbered locations are described below."></a><figcaption><strong>Screen landmarks</strong><ol><li>Benchmark summary</li><li>Latency bars</li><li>Engine labels</li></ol></figcaption></figure>
+        <ol class="manual-flow">
+          <li><strong>Select a dataset</strong><span>Choose store orders, inventory, subscriptions, or product events.</span></li>
+          <li><strong>Run a demo</strong><span>Open a sample report, inspect its command, or drill into a chart.</span></li>
+          <li><strong>Review results</strong><span>Read timings, checks, and the limits documented for each benchmark.</span></li>
+        </ol>
+      </article>
+    </section>
+    <section class="manual-chapter" aria-labelledby="chapter-reports">
+      <h2 id="chapter-reports">Reports</h2>
+      <article id="reports" class="manual-tool">
+        <header><div><h3>Build a report</h3><p>Turn selected fields and filters into a table or chart.</p></div><a class="manual-link" href="/app#tab-reports">Open tool <span aria-hidden="true">↗</span></a></header>
+        <figure class="manual-screen"><a href="/manual-images/reports.webp" aria-label="Open full-size screenshot for this guide"><img src="/manual-images/reports.webp" loading="lazy" width="1120" height="706" alt="Annotated demo screenshot. Numbered locations are described below."></a><figcaption><strong>Screen landmarks</strong><ol><li>Report download action</li><li>Bar chart preview</li><li>Category breakdown</li></ol></figcaption></figure>
+        <ol class="manual-flow">
+          <li><strong>Pick a source and fields</strong><span>Choose dimensions, measures, and supported joins.</span></li>
+          <li><strong>Review the plan</strong><span>Check the filters, date grouping, and generated query.</span></li>
+          <li><strong>Run the report</strong><span>Inspect returned rows and use available export or dashboard actions.</span></li>
+        </ol>
+      </article>
+      <article id="dashboards" class="manual-tool">
+        <header><div><h3>Dashboards</h3><p>Collect report charts and investigate the records behind them.</p></div><a class="manual-link" href="/app#tab-dashboards">Open tool <span aria-hidden="true">↗</span></a></header>
+        <figure class="manual-screen"><a href="/manual-images/dashboards.webp" aria-label="Open full-size screenshot for this guide"><img src="/manual-images/dashboards.webp" loading="lazy" width="1120" height="706" alt="Annotated demo screenshot. Numbered locations are described below."></a><figcaption><strong>Screen landmarks</strong><ol><li>Sample dashboard</li><li>Bar chart</li><li>Category chart</li></ol></figcaption></figure>
+        <ol class="manual-flow">
+          <li><strong>Choose a dashboard</strong><span>Open a saved dashboard or start from a sample report.</span></li>
+          <li><strong>Set filters</strong><span>Apply the dashboard defaults and check the time window.</span></li>
+          <li><strong>Drill into a chart</strong><span>Select a bar or point to inspect matching records.</span></li>
+        </ol>
+      </article>
+      <article id="financial" class="manual-tool">
+        <header><div><h3>Financial components</h3><p>Build financial visuals from a defined measure and period.</p></div><a class="manual-link" href="/app#tab-financial">Open tool <span aria-hidden="true">↗</span></a></header>
+        <p class="manual-screen-note"><strong>Where to look</strong><span>Financial dashboard components. Check the amount field, reporting period, and currency before generating the visual.</span></p>
+        <ol class="manual-flow">
+          <li><strong>Choose a component</strong><span>Select a KPI or a chart suitable for the comparison.</span></li>
+          <li><strong>Map amounts and periods</strong><span>Confirm the measure, filters, and currency.</span></li>
+          <li><strong>Review the result</strong><span>Check totals, period comparisons, and source evidence.</span></li>
+        </ol>
+      </article>
+      <article id="glossary" class="manual-tool">
+        <header><div><h3>Terms and metrics</h3><p>Define business vocabulary and reusable measures.</p></div><a class="manual-link" href="/app#tab-glossary">Open tool <span aria-hidden="true">↗</span></a></header>
+        <figure class="manual-screen"><a href="/manual-images/glossary.webp" aria-label="Open full-size screenshot for this guide"><img src="/manual-images/glossary.webp" loading="lazy" width="1120" height="706" alt="Annotated demo screenshot. Numbered locations are described below."></a><figcaption><strong>Screen landmarks</strong><ol><li>Example metrics</li><li>Business term form</li><li>Reusable metric form</li></ol></figcaption></figure>
+        <ol class="manual-flow">
+          <li><strong>Add a term</strong><span>Describe it using the language your team uses.</span></li>
+          <li><strong>Define the metric</strong><span>Specify the measure, aggregation, and filters.</span></li>
+          <li><strong>Reuse the definition</strong><span>Apply it in a report or use it to guide an AI draft.</span></li>
+        </ol>
+      </article>
+      <article id="schedules" class="manual-tool">
+        <header><div><h3>Scheduled reports</h3><p>Set up repeat runs where scheduling is enabled.</p></div><a class="manual-link" href="/app#tab-schedules">Open tool <span aria-hidden="true">↗</span></a></header>
+        <p class="manual-screen-note"><strong>Where to look</strong><span>Scheduled reports. Review the run outcome against the cadence and destination you selected.</span></p>
+        <ol class="manual-flow">
+          <li><strong>Choose a report</strong><span>Confirm that its source and parameters are available.</span></li>
+          <li><strong>Set its schedule</strong><span>Choose the cadence and any supported delivery settings.</span></li>
+          <li><strong>Review run history</strong><span>Check the latest outcome and correct connection or delivery issues.</span></li>
+        </ol>
+      </article>
+      <article id="sharing" class="manual-tool">
+        <header><div><h3>Share data</h3><p>Share a selected result with a link or QR code.</p></div><a class="manual-link" href="/app#tab-sharing">Open tool <span aria-hidden="true">↗</span></a></header>
+        <figure class="manual-screen"><a href="/manual-images/sharing.webp" aria-label="Open full-size screenshot for this guide"><img src="/manual-images/sharing.webp" loading="lazy" width="1120" height="706" alt="Annotated demo screenshot. Numbered locations are described below."></a><figcaption><strong>Screen landmarks</strong><ol><li>Example rows</li><li>Share configuration</li><li>QR and link options</li></ol></figcaption></figure>
+        <ol class="manual-flow">
+          <li><strong>Select the data</strong><span>Use the supported report or read-only query result.</span></li>
+          <li><strong>Preview and share</strong><span>Review the included fields before generating the link and QR code.</span></li>
+          <li><strong>Send if configured</strong><span>Email delivery uses the configured mail service.</span></li>
+        </ol>
+      </article>
+    </section>
+    <section class="manual-chapter" aria-labelledby="chapter-operations">
+      <h2 id="chapter-operations">Operations</h2>
+      <article id="analysis" class="manual-tool">
+        <header><div><h3>Health and analysis</h3><p>Inspect source status and available query diagnostics.</p></div><a class="manual-link" href="/app#tab-analysis">Open tool <span aria-hidden="true">↗</span></a></header>
+        <figure class="manual-screen"><a href="/manual-images/analysis.webp" aria-label="Open full-size screenshot for this guide"><img src="/manual-images/analysis.webp" loading="lazy" width="1120" height="706" alt="Annotated demo screenshot. Numbered locations are described below."></a><figcaption><strong>Screen landmarks</strong><ol><li>Health metrics</li><li>Demo rows</li><li>Database improvements</li></ol></figcaption></figure>
+        <ol class="manual-flow">
+          <li><strong>Select a source</strong><span>Use a connected database or a demo fixture.</span></li>
+          <li><strong>Read health signals</strong><span>Check latency, activity, and slow-query evidence where the connector provides it.</span></li>
+          <li><strong>Review alerts</strong><span>Use history to distinguish an ongoing incident from a recovery.</span></li>
+        </ol>
+      </article>
+      <article id="operations" class="manual-tool">
+        <header><div><h3>Change center</h3><p>Review migrations, incidents, and workspace operational controls.</p></div><a class="manual-link" href="/app#tab-operations">Open tool <span aria-hidden="true">↗</span></a></header>
+        <p class="manual-screen-note"><strong>Where to look</strong><span>Operations change center. Read the validation results and inspect the approval controls before confirming a change.</span></p>
+        <ol class="manual-flow">
+          <li><strong>Choose an operation</strong><span>Start with the relevant change, incident, or credential tool.</span></li>
+          <li><strong>Inspect the proposed impact</strong><span>Review dependencies, validation, and approvals available for the action.</span></li>
+          <li><strong>Review the record</strong><span>Check the outcome and follow-up actions in the timeline.</span></li>
+        </ol>
+      </article>
+      <article id="autonomous-ops" class="manual-tool">
+        <header><div><h3>Autonomous ops</h3><p>Investigate performance signals and review proposed repairs.</p></div><a class="manual-link" href="/app#tab-autonomous-ops">Open tool <span aria-hidden="true">↗</span></a></header>
+        <p class="manual-screen-note"><strong>Where to look</strong><span>Autonomous DBaaS ops. Open the suggested action and review its evidence before running a dry run.</span></p>
+        <ol class="manual-flow">
+          <li><strong>Choose a workload or alert</strong><span>Start with a source and the available evidence.</span></li>
+          <li><strong>Review recommendations</strong><span>Inspect suggested indexes, query changes, or recovery steps.</span></li>
+          <li><strong>Run a dry run where offered</strong><span>Check the impact and any approval required for a change.</span></li>
+        </ol>
+      </article>
+      <article id="quality" class="manual-tool">
+        <header><div><h3>Check data quality</h3><p>Find missing, duplicate, stale, or unexpected values.</p></div><a class="manual-link" href="/app#tab-quality">Open tool <span aria-hidden="true">↗</span></a></header>
+        <figure class="manual-screen"><a href="/manual-images/quality.webp" aria-label="Open full-size screenshot for this guide"><img src="/manual-images/quality.webp" loading="lazy" width="1120" height="706" alt="Annotated demo screenshot. Numbered locations are described below."></a><figcaption><strong>Screen landmarks</strong><ol><li>Sample records</li><li>Check rule inputs</li><li>Run check button</li></ol></figcaption></figure>
+        <ol class="manual-flow">
+          <li><strong>Select a table and field</strong><span>Choose the business key or field you want to validate.</span></li>
+          <li><strong>Choose and run a check</strong><span>Set the appropriate rule and any threshold.</span></li>
+          <li><strong>Inspect failures</strong><span>Use the failing count and bounded sample to locate issues.</span></li>
+        </ol>
+      </article>
+      <article id="source-compare" class="manual-tool">
+        <header><div><h3>Compare sources</h3><p>Compare inspected databases before copying data or applying changes.</p></div><a class="manual-link" href="/app#tab-source-compare">Open tool <span aria-hidden="true">↗</span></a></header>
+        <p class="manual-screen-note"><strong>Where to look</strong><span>Compare sources. Check that both selections are the intended schema snapshots before comparing.</span></p>
+        <ol class="manual-flow">
+          <li><strong>Select sources</strong><span>Use catalogs from the active workspace.</span></li>
+          <li><strong>Run the comparison</strong><span>Review differences in objects, fields, and keys.</span></li>
+          <li><strong>Investigate mismatches</strong><span>Resolve meaningful differences before transfer or deployment.</span></li>
+        </ol>
+      </article>
+    </section>
+    <section class="manual-chapter" aria-labelledby="chapter-ai-tools">
+      <h2 id="chapter-ai-tools">AI tools</h2>
+      <article id="chat" class="manual-tool">
+        <header><div><h3>Database Assistant</h3><p>Ask about schema or analyze results with the configured models.</p></div><a class="manual-link" href="/app#tab-chat">Open tool <span aria-hidden="true">↗</span></a></header>
+        <figure class="manual-screen"><a href="/manual-images/chat.webp" aria-label="Open full-size screenshot for this guide"><img src="/manual-images/chat.webp" loading="lazy" width="1120" height="706" alt="Annotated demo screenshot. Numbered locations are described below."></a><figcaption><strong>Screen landmarks</strong><ol><li>Assistant modes</li><li>Starter questions</li><li>Question field</li></ol></figcaption></figure>
+        <ol class="manual-flow">
+          <li><strong>Inspect a source</strong><span>Give the assistant current schema context.</span></li>
+          <li><strong>Choose a mode</strong><span>Use schema questions or data analysis as appropriate.</span></li>
+          <li><strong>Review the evidence</strong><span>Check referenced fields, filters, and any preview limits.</span></li>
+        </ol>
+      </article>
+      <article id="investigation" class="manual-tool">
+        <header><div><h3>Guided investigation</h3><p>Investigate a question using schema, results, and retrieved context.</p></div><a class="manual-link" href="/app#tab-investigation">Open tool <span aria-hidden="true">↗</span></a></header>
+        <p class="manual-screen-note"><strong>Where to look</strong><span>Guided investigation. Review the proposed analysis and use the cited evidence to verify the conclusion.</span></p>
+        <ol class="manual-flow">
+          <li><strong>State the question</strong><span>Identify the metric, source, and time window.</span></li>
+          <li><strong>Review the plan</strong><span>Check the steps and clarify uncertain definitions.</span></li>
+          <li><strong>Inspect findings</strong><span>Follow the citations and verify results against underlying records.</span></li>
+        </ol>
+      </article>
+      <article id="data-dba-agents" class="manual-tool">
+        <header><div><h3>Data/DBA agents</h3><p>Review agent suggestions for profiling, monitoring, and repair.</p></div><a class="manual-link" href="/app#tab-data-dba-agents">Open tool <span aria-hidden="true">↗</span></a></header>
+        <p class="manual-screen-note"><strong>Where to look</strong><span>Data and DBA agents. Check what each agent proposes to inspect or change before using the result.</span></p>
+        <ol class="manual-flow">
+          <li><strong>Choose a task</strong><span>Identify the source and the proposed outcome.</span></li>
+          <li><strong>Inspect the evidence</strong><span>Review the reported observations and proposed actions.</span></li>
+          <li><strong>Review approvals</strong><span>Check any write or repair proposal before confirming it.</span></li>
+        </ol>
+      </article>
+      <article id="nl-analytics" class="manual-tool">
+        <header><div><h3>NL analytics</h3><p>Turn a natural-language question into a validated query or report.</p></div><a class="manual-link" href="/app#tab-nl-analytics">Open tool <span aria-hidden="true">↗</span></a></header>
+        <p class="manual-screen-note"><strong>Where to look</strong><span>Natural language analytics. Use the plan preview to confirm tables and filters before running a draft.</span></p>
+        <ol class="manual-flow">
+          <li><strong>Ask a focused question</strong><span>Include the measure and time period when known.</span></li>
+          <li><strong>Resolve ambiguities</strong><span>Confirm any suggested metric, filter, or join.</span></li>
+          <li><strong>Review and run</strong><span>Inspect query evidence, the chart, and connector-specific limits.</span></li>
+        </ol>
+      </article>
+      <article id="retrieval-ai" class="manual-tool">
+        <header><div><h3>Retrieval AI</h3><p>Inspect retrieved context, semantic caching, and memory features.</p></div><a class="manual-link" href="/app#tab-retrieval-ai">Open tool <span aria-hidden="true">↗</span></a></header>
+        <p class="manual-screen-note"><strong>Where to look</strong><span>Hybrid search playground. Compare retrieved excerpts and scores before using them as context.</span></p>
+        <ol class="manual-flow">
+          <li><strong>Choose a source and task</strong><span>Use a configured retrieval workflow for the workspace.</span></li>
+          <li><strong>Check the retrieved evidence</strong><span>Compare matched excerpts, schema context, or vector results.</span></li>
+          <li><strong>Review saved context</strong><span>Inspect cache or memory settings and remove stale entries where offered.</span></li>
+        </ol>
+      </article>
+      <article id="advisor" class="manual-tool">
+        <header><div><h3>Database Advisor</h3><p>Get a database and integration plan from business requirements.</p></div><a class="manual-link" href="/app#tab-advisor">Open tool <span aria-hidden="true">↗</span></a></header>
+        <figure class="manual-screen"><a href="/manual-images/advisor.webp" aria-label="Open full-size screenshot for this guide"><img src="/manual-images/advisor.webp" loading="lazy" width="1120" height="706" alt="Annotated demo screenshot. Numbered locations are described below."></a><figcaption><strong>Screen landmarks</strong><ol><li>Business use case</li><li>Requirements field</li><li>Architecture output</li></ol></figcaption></figure>
+        <ol class="manual-flow">
+          <li><strong>Describe the use case</strong><span>Include data types, access patterns, and operating constraints.</span></li>
+          <li><strong>Add supporting context</strong><span>Provide relevant documentation when the tool offers it.</span></li>
+          <li><strong>Review the recommendation</strong><span>Compare trade-offs and the proposed integration plan.</span></li>
+        </ol>
+      </article>
+      <article id="documents" class="manual-tool">
+        <header><div><h3>Document Analyzer</h3><p>Ask questions about indexed text documents and inspect citations.</p></div><a class="manual-link" href="/app#tab-documents">Open tool <span aria-hidden="true">↗</span></a></header>
+        <figure class="manual-screen"><a href="/manual-images/documents.webp" aria-label="Open full-size screenshot for this guide"><img src="/manual-images/documents.webp" loading="lazy" width="1120" height="706" alt="Annotated demo screenshot. Numbered locations are described below."></a><figcaption><strong>Screen landmarks</strong><ol><li>Index configuration</li><li>Document question</li><li>Ask about document button</li></ol></figcaption></figure>
+        <ol class="manual-flow">
+          <li><strong>Configure embeddings and vector storage</strong><span>Choose a destination such as Qdrant, PostgreSQL with pgvector, or MariaDB, depending on the deployment. Install the selected embedding model in Ollama.</span></li>
+          <li><strong>Upload and index</strong><span>Wait for parsing, chunking, and embedding to finish.</span></li>
+          <li><strong>Ask and verify</strong><span>Open cited excerpts or pages to check the answer.</span></li>
+        </ol>
+      </article>
+      <article id="ai-export" class="manual-tool">
+        <header><div><h3>AI context export</h3><p>Export a schema and workspace context package for approved tooling.</p></div><a class="manual-link" href="/app#tab-ai-export">Open tool <span aria-hidden="true">↗</span></a></header>
+        <p class="manual-screen-note"><strong>Where to look</strong><span>Governed AI context export. Check the scope of the exported context before sharing it with a tool.</span></p>
+        <ol class="manual-flow">
+          <li><strong>Select the source</strong><span>Confirm the intended workspace and inspected catalog.</span></li>
+          <li><strong>Review the export scope</strong><span>Check which schema and context are included.</span></li>
+          <li><strong>Export the package</strong><span>Use it with approved tools and consult the workspace data policy.</span></li>
+        </ol>
+      </article>
+    </section>
+    <section class="manual-chapter" aria-labelledby="chapter-settings">
+      <h2 id="chapter-settings">Settings</h2>
+      <article id="local-workspaces" class="manual-tool">
+        <header><div><h3>Workspaces</h3><p>Organize connections, reports, and settings by workspace.</p></div><a class="manual-link" href="/app#tab-local-workspaces">Open tool <span aria-hidden="true">↗</span></a></header>
+        <figure class="manual-screen"><a href="/manual-images/local-workspaces.webp" aria-label="Open full-size screenshot for this guide"><img src="/manual-images/local-workspaces.webp" loading="lazy" width="1120" height="706" alt="Annotated demo screenshot. Numbered locations are described below."></a><figcaption><strong>Screen landmarks</strong><ol><li>Workspace picker</li><li>Local profile form</li><li>Create workspace form</li></ol></figcaption></figure>
+        <ol class="manual-flow">
+          <li><strong>Select a workspace</strong><span>The active workspace controls the available data and settings.</span></li>
+          <li><strong>Create one when available</strong><span>Provide the name and required owner information.</span></li>
+          <li><strong>Confirm the scope</strong><span>Check the workspace name before connecting or changing settings.</span></li>
+        </ol>
+      </article>
+      <article id="settings" class="manual-tool">
+        <header><div><h3>AI Settings</h3><p>Choose models and manage AI context for the active workspace.</p></div><a class="manual-link" href="/app#tab-settings">Open tool <span aria-hidden="true">↗</span></a></header>
+        <figure class="manual-screen"><a href="/manual-images/settings.webp" aria-label="Open full-size screenshot for this guide"><img src="/manual-images/settings.webp" loading="lazy" width="1120" height="706" alt="Annotated demo screenshot. Numbered locations are described below."></a><figcaption><strong>Screen landmarks</strong><ol><li>Workspace context note</li><li>Save or upload context</li><li>Model provider section</li></ol></figcaption></figure>
+        <ol class="manual-flow">
+          <li><strong>Select a provider</strong><span>Use the provider options available to your deployment.</span></li>
+          <li><strong>Choose models by task</strong><span>Set query and analysis models where supported.</span></li>
+          <li><strong>Review context and audit</strong><span>Check the workspace settings and AI activity before use.</span></li>
+        </ol>
+      </article>
+    </section>
+        <p id="manual-empty" class="manual-screen-note" hidden>No matching guides. Try another tool name or action.</p>
+        <footer class="manual-footer"><a href="#manual-content">Back to contents</a></footer>
+      </div>
+    </div>
+  </main>
+</body>
+</html>

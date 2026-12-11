@@ -284,24 +284,29 @@ if ("Notification" in globalThis && Notification.permission === "default") {
 const notificationInbox = document.getElementById("notification-inbox");
 const notificationButton = document.getElementById("open-notifications");
 const notificationMarkRead = document.getElementById("notification-mark-read");
+const notificationClear = document.getElementById("notification-clear");
 let notificationReadKey;
+let notificationClearKey;
 let notificationReadThrough = 0;
+let notificationClearedThrough = 0;
 let inboxEvents = [];
 let inboxLoaded = false;
 let inboxPoll;
 let inboxTimer;
 
 function renderNotificationInbox() {
-  const unread = inboxEvents.filter(event => event.id > notificationReadThrough).length;
+  const visible = inboxEvents.filter(event => event.id > notificationClearedThrough);
+  const unread = visible.filter(event => event.id > notificationReadThrough).length;
   const badge = get("notification-count");
   badge.hidden = unread === 0;
   badge.textContent = String(unread);
   notificationButton.setAttribute("aria-label", unread ? "Notifications, " + unread + " unread" : "Notifications");
   notificationMarkRead.disabled = unread === 0;
-  get("notification-status").textContent = inboxEvents.length
+  notificationClear.disabled = visible.length === 0;
+  get("notification-status").textContent = visible.length
     ? (unread ? unread + " unread in the most recent 50 alerts." : "You’re caught up.")
-    : "No health alerts or recoveries in this workspace yet.";
-  get("notification-list").replaceChildren(...inboxEvents.map(event => {
+    : notificationClearedThrough ? "Inbox cleared. New alerts will appear here." : "No health alerts or recoveries in this workspace yet.";
+  get("notification-list").replaceChildren(...visible.map(event => {
     const item = node("li");
     item.toggleAttribute("data-unread", event.id > notificationReadThrough);
     const time = node("time", new Date(event.checked_at).toLocaleString());
@@ -317,6 +322,9 @@ notificationButton.addEventListener("click", () => {
   notificationInbox.showModal();
   pollHealthEvents();
 });
+notificationInbox.addEventListener("click", event => {
+  if (event.target.closest("[data-workspace-target]")) notificationInbox.close();
+});
 notificationMarkRead.addEventListener("click", () => {
   if (!inboxEvents.length) return;
   notificationReadThrough = Math.max(notificationReadThrough, inboxEvents[0].id);
@@ -324,9 +332,22 @@ notificationMarkRead.addEventListener("click", () => {
   get("health-notice").hidden = true;
   renderNotificationInbox();
 });
+notificationClear.addEventListener("click", () => {
+  if (!inboxEvents.length) return;
+  notificationClearedThrough = Math.max(notificationClearedThrough, inboxEvents[0].id);
+  try { localStorage.setItem(notificationClearKey, String(notificationClearedThrough)); } catch {}
+  get("health-notice").hidden = true;
+  renderNotificationInbox();
+  notificationInbox.querySelector('button[type="submit"]').focus();
+});
 window.addEventListener("storage", event => {
-  if (event.key !== notificationReadKey || !inboxLoaded) return;
-  notificationReadThrough = Math.max(notificationReadThrough, Number(event.newValue) || 0);
+  if (event.key === notificationReadKey) {
+    notificationReadThrough = Math.max(notificationReadThrough, Number(event.newValue) || 0);
+  } else if (event.key === notificationClearKey) {
+    notificationClearedThrough = Math.max(notificationClearedThrough, Number(event.newValue) || 0);
+    get("health-notice").hidden = true;
+  } else return;
+  if (!inboxLoaded) return;
   renderNotificationInbox();
 });
 
@@ -345,12 +366,12 @@ async function pollHealthEvents() {
     const latest = events[0];
     if (!latest) { seenHealthEvent ??= 0; return; }
     const notice = get("health-notice");
-    if (seenHealthEvent !== undefined && latest.id > seenHealthEvent) {
+    if (seenHealthEvent !== undefined && latest.id > Math.max(seenHealthEvent, notificationClearedThrough)) {
       notice.textContent = latest.label + " · " + latest.message + " " + new Date(latest.checked_at).toLocaleString();
       notice.hidden = false;
     }
     for (const event of [...events].reverse()) {
-      if (seenHealthEvent === undefined || event.id <= seenHealthEvent) continue;
+      if (seenHealthEvent === undefined || event.id <= Math.max(seenHealthEvent, notificationClearedThrough)) continue;
       if ("Notification" in globalThis && Notification.permission === "granted") {
         try {
           new Notification(event.label, { body: event.message, tag: "database-health-" + event.id });
@@ -368,8 +389,10 @@ async function pollHealthEvents() {
 
 window.addEventListener("DOMContentLoaded", () => {
   notificationReadKey = workspaceStorageKey("analyzer-notifications-read");
+  notificationClearKey = workspaceStorageKey("analyzer-notifications-cleared");
   try {
     notificationReadThrough = Number(localStorage.getItem(notificationReadKey)) || 0;
+    notificationClearedThrough = Number(localStorage.getItem(notificationClearKey)) || 0;
   } catch { /* Read status stays available in this tab. */ }
   pollHealthEvents();
 });

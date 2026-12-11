@@ -18,6 +18,7 @@ const reportReview = document.getElementById("report-review");
 
 function setReportSource(catalog, source) {
   reportSource = source;
+  reportControls.row_limit.value = "";
   invalidateReportReview();
   renderReportHistory(catalog.source_id);
   reportUnit = "";
@@ -154,6 +155,7 @@ async function applyReportPlan(plan) {
   reportControls.operation.value = plan.operation;
   reportControls.chart.value = plan.chart;
   reportControls.order.value = plan.order || "category";
+  reportControls.row_limit.value = plan.row_limit || "";
   await loadReportJoins(plan.join ?? "");
   if (catalog !== reportCatalog || reportControls.table.value !== String(index)) return;
   reportUnit = plan.unit ?? "";
@@ -324,6 +326,7 @@ function currentReportPlan() {
     chart: operation === "detail" ? "table" : reportControls.chart.value,
     group: reportControls.group.value, measure: reportControls.measure.value,
     order: reportControls.order.value,
+    row_limit: Number(reportControls.row_limit.value) || 0,
     columns: [...reportControls.columns.selectedOptions].map((option) => option.value),
     date_group: operation === "detail" ? "" : reportControls.date_group.value,
     join: reportControls.join.value,

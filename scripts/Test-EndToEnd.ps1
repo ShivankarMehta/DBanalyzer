@@ -42,6 +42,8 @@ Assert-Check ($readiness.ready -and $readiness.steps[0].status -eq 'passed') 'St
 $catalog = Invoke-App '/inspect' $source
 Assert-Check ($catalog.snapshot_id -and $catalog.objects.name -contains 'orders') 'Connection inspection and persisted schema'
 $snapshot = $catalog.snapshot_id
+$sample = Invoke-App '/bounded-read' ($source + @{ snapshot_id = $snapshot; object = 'orders'; limit = 5 })
+Assert-Check ($sample.status -eq 'read' -and $sample.executed -and $sample.rows.Count -ge 1 -and $sample.rows.Count -le 5 -and $sample.command -match 'LIMIT') 'Capped read keeps at most five order rows'
 $joins = @(Invoke-App "/report-joins?snapshot_id=$snapshot&table=orders")
 Assert-Check ($joins.Count -ge 1) 'Declared schema relationships'
 $pageArgs = @{ engine = 'demo'; config = @{}; snapshot_id = $snapshot; table = 'orders'; size = 25; offset = 0 }
@@ -71,6 +73,26 @@ $health = Invoke-App '/health' $source
 Assert-Check ($null -ne $health.status) 'Source health endpoint'
 $testPanel = [regex]::Match($rootPage.Content, '(?s)<section id="panel-scale".*?</main>').Value
 Assert-Check ($testPanel.Contains('demo-lab-dashboard') -and $testPanel.Contains('demo-lab-source') -and !$rootPage.Content.Contains('id="tab-demo"')) 'Live demo dashboard and dataset picker belong to Test runs'
+Assert-Check ($rootPage.Content.Contains('home-advanced-ai-title') -and $rootPage.Content.Contains('native-query-panel')) 'Home links the advanced AI and native query tools'
+$verification = Invoke-App '/sql-fixtures'
+Assert-Check ($verification.cases.Count -eq 5 -and @($verification.cases | Where-Object { $_.reference.status -ne 'passed' -or $_.counterexample.status -ne 'failed' }).Count -eq 0) 'All five SQL fixtures distinguish correct and incorrect queries'
+foreach ($suite in @('conversations', 'enterprise', 'native')) {
+    Assert-Check ($verification.$suite.Count -gt 0 -and @($verification.$suite | Where-Object { !$_.passed }).Count -eq 0) "All $($verification.$suite.Count) $suite checks pass"
+}
+$analytics = $source + @{ snapshot_id = $snapshot; question = 'How much revenue did we make in March 2026?' }
+$clarified = Invoke-App '/nl-analytics' ($analytics + @{ action = 'plan' })
+Assert-Check ($clarified.conversation.status -eq 'clarify' -and $clarified.conversation.choices.Count -eq 2 -and !$clarified.sql) 'Revenue ambiguity stops before SQL is drafted'
+foreach ($choice in @('gross', 'settled')) {
+    $revenue = Invoke-App '/nl-analytics' ($analytics + @{ action = 'ask'; conversation_choice = $choice })
+    $dateField = if ($choice -eq 'gross') { 'placed_at' } else { 'paid_at' }
+    Assert-Check ($revenue.plan.group -eq $dateField -and $revenue.plan.filters.value -contains '2026-04-01' -and $revenue.evidence.rows.Count -gt 0) "Revenue choice $choice executes with its own date field and original timeframe"
+}
+$path = Invoke-App '/nl-analytics' ($source + @{ snapshot_id = $snapshot; action = 'ask'; question = 'Show join path from customers to products via orders' })
+Assert-Check ($path.enterprise.status -eq 'passed' -and $path.enterprise.path.Count -eq 3 -and $path.enterprise.steps[0].rows.Count -gt 0) 'Three-hop join discovers bridge tables and returns linked keys'
+$reconcile = Invoke-App '/nl-analytics' ($source + @{ snapshot_id = $snapshot; action = 'ask'; question = 'Reconcile settled payments and refunded merchandise in March 2026' })
+$steps = $reconcile.enterprise.steps
+Assert-Check ($reconcile.enterprise.status -eq 'passed' -and $steps.Count -eq 3 -and
+    [decimal]$steps[2].rows[0][0] -eq ([decimal]$steps[0].rows[0][0] - [decimal]$steps[1].rows[0][0])) 'Reconciliation verifies both inputs and the final arithmetic'
 $demoQuality = @{
     demo = @{ table = 'customer_contacts'; fields = @('email'); rule = 'duplicate' }
     'demo-mysql' = @{ table = 'bin_stock'; fields = @('last_counted_on'); rule = 'missing' }
@@ -95,7 +117,17 @@ foreach ($demoEngine in $demoQuality.Keys) {
     $demoCheck = Invoke-App '/quality-check' ($demoInput + @{ check = $demoQuality[$demoEngine] })
     Assert-Check ($null -ne $demoCheck.failing) "$demoEngine runs its sample quality check"
 }
+$saved = @(Invoke-App '/workspace-databases')
+Assert-Check (($saved.engine -contains 'demo') -and ($saved.engine -contains 'demo-mysql') -and ($saved.engine -contains 'demo-postgresql') -and ($saved.engine -contains 'demo-mongodb')) 'Workspace keeps every inspected demo'
+$storeDatabase = $saved | Where-Object engine -eq 'demo' | Select-Object -First 1
+$opened = Invoke-App '/workspace-databases/open' @{ source = $storeDatabase.source }
+Assert-Check ($opened.snapshot_id -eq $snapshot -and $opened.engine -eq 'demo' -and [string]$opened.config.password -eq '') 'Opening the saved store demo restores its snapshot without a password'
+$unknown = Invoke-WebRequest "$origin/workspace-databases/open" -Method Post -Headers $headers -ContentType 'application/json' -Body '{"source":"not-in-this-workspace"}' -SkipHttpErrorCheck
+Assert-Check ($unknown.StatusCode -eq 400) 'Opening an unknown database is rejected'
 if ($PublicDemo) {
+    $outsideDemo = Invoke-WebRequest "$origin/nl-analytics" -Method Post -Headers $headers -ContentType 'application/json' -Body (
+        ($source + @{ snapshot_id = $snapshot; action = 'ask'; question = 'Show all orders' }) | ConvertTo-Json -Depth 6) -SkipHttpErrorCheck
+    Assert-Check ($outsideDemo.StatusCode -eq 400) 'Public analytics accepts only the fixed synthetic examples'
     $restricted = Invoke-WebRequest "$origin/connection-readiness" -Method Post -Headers $headers -ContentType 'application/json' -Body '{"engine":"mysql"}' -SkipHttpErrorCheck
     Assert-Check ($restricted.StatusCode -eq 400) 'Public demo rejects custom readiness targets'
     foreach ($path in @('/workspace','/document-upload','/chat-data','/database-runner','/share-qr')) {

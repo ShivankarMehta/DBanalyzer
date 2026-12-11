@@ -2,7 +2,6 @@
   const slide = document.getElementById("account-tour-slide");
   let image = document.getElementById("account-tour-image");
   const status = document.getElementById("account-tour-status");
-  const chapter = document.getElementById("account-tour-chapter");
   const dots = document.getElementById("account-tour-dots");
   const previous = document.getElementById("account-tour-previous");
   const next = document.getElementById("account-tour-next");
@@ -11,7 +10,7 @@
   const dialog = document.getElementById("account-tour-dialog");
   const showcase = document.querySelector(".account-showcase");
   const desktop = showcase.parentElement;
-  const mobile = window.matchMedia("(max-width: 720px)");
+  const mobile = window.matchMedia("(width < 721px)");
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   const chapters = [
     "Workspace overview", "Workspaces", "Database connections", "Schema explorer",
@@ -19,7 +18,12 @@
     "Report builder", "Share data", "Dashboards", "Terms and metrics", "Data quality",
     "Health and analysis", "AI settings and context", "Database assistant", "Scale benchmark",
     "Demo report and chart", "Table details and rows", "SQL query results", "Notifications", "Workspace search",
+    "Review the results", "Ground answers in documents",
   ];
+  const featureImages = {
+    "Review the results": "/ai-query-tour.webp",
+    "Ground answers in documents": "/ai-context-tour.webp",
+  };
 
   let index = 0;
   let rotating = !reducedMotion.matches;
@@ -36,7 +40,7 @@
     const version = ++transitionVersion;
     const incoming = new Image(image.naturalWidth || 1259, image.naturalHeight || 794);
     incoming.alt = `Database Analyzer screen showing ${title.toLowerCase()}`;
-    incoming.src = `/tour/${String(position).padStart(2, "0")}.jpg`;
+    incoming.src = featureImages[title] ?? `/tour/${String(position).padStart(2, "0")}.webp`;
     try {
       await incoming.decode();
     } catch {
@@ -58,7 +62,7 @@
     outgoing.classList.add("account-tour-outgoing");
     outgoing.before(incoming);
     const fade = outgoing.animate([{ opacity: 1 }, { opacity: 0 }], {
-      duration: 440,
+      duration: 500,
       easing: "ease-in-out",
       fill: "forwards",
     });
@@ -70,13 +74,17 @@
     index = (requested + chapters.length) % chapters.length;
     dotButtons[index].setAttribute("aria-current", "true");
     dotButtons[index].tabIndex = 0;
+    const stripBounds = dots.getBoundingClientRect();
+    const dotBounds = dotButtons[index].getBoundingClientRect();
+    if (dotBounds.left < stripBounds.left || dotBounds.right > stripBounds.right) {
+      dots.scrollBy({ left: (dotBounds.left + dotBounds.right - stripBounds.left - stripBounds.right) / 2 });
+    }
     const title = chapters[index];
     const position = `${index + 1} / ${chapters.length}`;
     slide.setAttribute("aria-label", `${title}, ${position}`);
     void swapImage(index, title);
     status.querySelector("strong").textContent = title;
     status.querySelector("span").textContent = position;
-    chapter.selectedIndex = index;
     schedule();
   };
   const setRotation = enabled => {
@@ -87,7 +95,6 @@
     schedule();
   };
   const dotButtons = chapters.map((label, position) => {
-    chapter.add(new Option(label, String(position)));
     const button = document.createElement("button");
     button.type = "button";
     button.setAttribute("aria-label", `Slide ${position + 1}: ${label}`);
@@ -108,11 +115,9 @@
     show(destination);
     dotButtons[index].focus();
   });
-  chapter.closest("label").hidden = false;
   previous.parentElement.hidden = false;
   previous.addEventListener("click", () => show(index - 1));
   next.addEventListener("click", () => show(index + 1));
-  chapter.addEventListener("change", () => show(Number(chapter.value)));
   rotation.addEventListener("click", () => setRotation(!rotating));
   const syncTour = () => {
     open.hidden = !mobile.matches;

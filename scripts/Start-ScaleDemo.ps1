@@ -58,7 +58,7 @@ function Get-FixturePort([string]$Name, [string]$Port) {
 
 Push-Location $root
 try {
-    go build -o $binary .
+    go build -o $binary ./cmd/database-analyzer
     Assert-Native 'Building the scale demo'
     if ($MeasureOnly -and -not (Test-Path -LiteralPath $manifest)) {
         throw 'Prepare this fixture size once before using -MeasureOnly.'

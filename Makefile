@@ -7,6 +7,6 @@ test:
 	go test ./...
 
 build:
-	go build -trimpath -o database-analyzer .
+	go build -trimpath -o database-analyzer ./cmd/database-analyzer
 
 smoke: vet test build

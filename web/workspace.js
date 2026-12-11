@@ -169,6 +169,11 @@ document.getElementById("schema-compare").addEventListener("submit", async (even
       ? `${result.total} changes. Showing the first ${result.changes.length}.` : `${result.total} changes.`;
     get("schema-changes").replaceChildren(healthTable(["Object", "Change", "Detail"],
       result.changes.map((item) => [item.object, item.kind, item.detail])));
+    if (result.impacts?.length) {
+      get("schema-changes").append(node("h3", "Saved work this change would break"));
+      get("schema-changes").append(healthTable(["Kind", "Saved work", "Reason"],
+        result.impacts.map((item) => [item.kind, item.label, item.reason])));
+    }
   } catch (error) { if (workspaceCatalog === catalog) status.textContent = error.message; }
 });
 

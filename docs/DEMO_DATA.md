@@ -24,4 +24,4 @@ Built-in engines (`demo`, `demo-mysql`, `demo-postgresql`, `demo-mongodb`) keep 
 
 ## Accuracy checks
 
-`go test -count=1 -run 'TestBuiltInDemo|TestComplex|TestStoreDemoContains' .`
+`go test -count=1 -run 'TestBuiltInDemo|TestComplex|TestStoreDemoContains' ./internal/analyzer`

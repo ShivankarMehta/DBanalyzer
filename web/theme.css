@@ -1,0 +1,24 @@
+/* Shared palette for the workspace and account screens. */
+:root {
+  --theme-font: 'Segoe UI', system-ui, sans-serif;
+  --theme-display: 'Bahnschrift', 'Segoe UI', system-ui, sans-serif;
+  --theme-canvas: light-dark(#f4f5f7, #17191e);
+  --theme-surface: light-dark(#fff, #21242b);
+  --theme-inset: light-dark(#e9edf2, #2a303a);
+  --theme-ink: light-dark(#192230, #f0f3f7);
+  --theme-muted: light-dark(#4d5868, #bec8d6);
+  --theme-line: light-dark(#ccd4df, #536175);
+  --theme-control-line: light-dark(#7d899a, #8996aa);
+  --theme-action: light-dark(#314d72, #b5d0f5);
+  --theme-action-hover: light-dark(#273f60, #d1e3fb);
+  --theme-on-action: light-dark(#fff, #142339);
+  --theme-cyan: light-dark(#087185, #64e9ff);
+  --theme-violet: light-dark(#5342a2, #b7aaff);
+  --theme-cyan-wash: light-dark(#caecf7, #11354f);
+  --theme-violet-wash: light-dark(#e4dcfa, #332250);
+  --theme-grid: light-dark(#45769814, #8cc9ff18);
+  --theme-backdrop:
+    radial-gradient(ellipse 60rem 36rem at 0% 0%, var(--theme-cyan-wash), transparent 100%),
+    radial-gradient(ellipse 52rem 40rem at 100% 55%, var(--theme-violet-wash), transparent 100%),
+    var(--theme-canvas);
+}

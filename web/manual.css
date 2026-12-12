@@ -187,6 +187,7 @@ main { width: min(100% - 2rem, 76rem); margin-inline: auto; }
 }
 @media (max-width: 680px) {
   .manual-flow { grid-template-columns: 1fr; }
+  .manual-index input { font-size: 1rem; }
   .manual-toc a { min-height: 44px; display: inline-flex; align-items: center; }
   .manual-flow li:not(:last-child)::after {
     inset-inline: 1.5rem auto;

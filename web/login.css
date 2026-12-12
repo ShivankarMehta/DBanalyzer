@@ -251,6 +251,7 @@ button:disabled { opacity: .65; cursor: default; }
 }
 
 @media (width < 721px) {
+  .account-panel input, .account-panel select { font-size: 1rem; }
   .account-body {
     --neon-cyan: var(--theme-cyan);
     --neon-violet: var(--theme-violet);
